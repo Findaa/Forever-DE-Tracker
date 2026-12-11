@@ -6,7 +6,8 @@ addon.config = {
     queryInterval = 3,
     queryTimeout = 15,
     timeoutBackoff = 5,
-    tickInterval = 0.5,
+    tickInterval = 0.25,
+    sniperQueryInterval = 0.75,
     reagents = {
         { id = 11176, name = "Dream Dust" },
         { id = 16204, name = "Illusion Dust" },
