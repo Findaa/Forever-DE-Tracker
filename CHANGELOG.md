@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.1.1
+
+- Refined native UI colors, hover states, active tabs and tab-specific window height. No new assets.
+- Positioned scan controls below the status bar and grouped buffer and zoom controls in one row.
+
+## 1.1.0
+
+- Added optional ForeverForge Snipe Fill tab for ForeverForge Auction 2.16.2.
+- Explicitly synchronize disabled fixed-price targets using fresh complete reagent prices.
+- Preserve manual targets and enforce target capacity.
+- Stop Forever DE scanning while ForeverForge sniper or purchase activity is detected.
+- Experimental armor rules remain opt-in.
+- Show the number of saved managed targets, available capacity, and actionable price validation messages.
+
 ## 1.0.3
 
 - Encapsulated scanner presentation state and simplified scan modes.
