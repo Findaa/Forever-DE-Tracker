@@ -28,7 +28,7 @@ function Scanner:stop(message)
     self:note(message or "Stopped")
 end
 
-function Scanner:start()
+function Scanner:start(once)
     if not self.opened then
         self:note("Open the Auction House first")
         return
@@ -36,7 +36,7 @@ function Scanner:start()
     if self.mode == "continuous" then
         return
     end
-    self.mode = "continuous"
+    self.mode = once and "once" or "continuous"
     self.completed, self.index = {}, 1
     self:note("Starting scan")
 end
@@ -77,7 +77,7 @@ function Scanner:finish(phase, price, message, delay)
     self.phase[request.id], self.completed[request.id] = phase, true
     self.pending = nil
     self.nextAt = GetTime() + delay
-    if self.mode == "retry" and not next(self.retries) then
+    if (self.mode == "once" and self:doneCount() == #config.reagents) or (self.mode == "retry" and not next(self.retries)) then
         self.mode = "idle"
     end
     self:note(request.name .. ": " .. message)
@@ -169,7 +169,7 @@ function Scanner:getReagentState(id, now, clock)
     local price, age = model.price(self.db, id, now)
     local phase = self.phase[id]
     local pending = self.pending and self.pending.id == id
-    local loading = self.mode ~= "idle" and (pending or phase == "queued" or (self.mode == "continuous" and not self.completed[id]))
+    local loading = self.mode ~= "idle" and (pending or phase == "queued" or ((self.mode == "continuous" or self.mode == "once") and not self.completed[id]))
     return {
         price = price,
         age = age,

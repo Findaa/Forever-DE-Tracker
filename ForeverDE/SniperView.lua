@@ -3,74 +3,94 @@ local View = {}
 View.__index = View
 addon.SniperView = View
 
-function View.new(parent, scanner, db, widgets, palette)
-    local self = setmetatable({}, View)
-    self.frame = parent
-    self.scanner = scanner
-    self.db = db
-    self.palette = palette
+function View.new(parent, sniper, session, widgets, palette)
+    local self = setmetatable({frame = parent, sniper = sniper, session = session}, View)
     local text, button = widgets.text, widgets.button
-    text(parent, 14, -49, 380, "FOREVERFORGE SNIPE FILL", 10, palette.gold)
-    text(parent, 14, -68, 380, "Preview only. Stop both scanners, then create targets.", 10, palette.muted)
-    self.rows = {}
-    for index, formula in ipairs(addon.config.formulas) do
-        local y = -94 - (index - 1) * 24
-        text(parent, 18, y, 210, formula.group .. " " .. formula.level, 11, palette.muted)
-        self.rows[index] = text(parent, 226, y, 165, "", 11, palette.price, "RIGHT")
-    end
-    text(parent, 18, -244, 205, "Budget per target (gold)", 11, palette.muted)
-    local budget = CreateFrame("EditBox", nil, parent, "InputBoxTemplate")
-    budget:SetSize(85, 23)
-    budget:SetPoint("TOPLEFT", 270, -238)
-    budget:SetAutoFocus(false)
-    budget:SetNumeric(true)
-    budget:SetMaxLetters(5)
-    budget:SetText(tostring(tonumber(db.sniperBudget) or 50))
-    budget:SetScript("OnEnterPressed", function(control) control:ClearFocus() end)
-    budget:SetScript("OnEscapePressed", function(control) control:ClearFocus() end)
-    local experimental = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
-    experimental:SetSize(24, 24)
-    experimental:SetPoint("TOPLEFT", 13, -265)
-    experimental:SetChecked(db.sniperExperimental == true)
-    text(parent, 42, -271, 350, "Include experimental 56–60 armor", 11, palette.orange)
-    self.experimental = experimental
-    self.budget = budget
-    self.total = text(parent, 207, -300, 184, "", 10, palette.muted, "RIGHT")
-    self.counts = text(parent, 14, -322, 380, "", 10, palette.muted)
-    self.status = text(parent, 14, -341, 380, "No rules are created until you click the button. Existing manual rules are preserved.", 10, palette.muted)
-    self.status:SetHeight(35)
+    self.status, self.progress = widgets.statusPanel(parent, 0, 36)
+    self.status:SetHeight(25)
     self.status:SetWordWrap(true)
-    button(parent, "Create / update targets", 14, -294, 180, function()
-        local value = tonumber(budget:GetText())
-        local count, message = addon.foreverForge.sync(scanner, value, experimental:GetChecked())
-        if count then
-            db.sniperBudget = value
-            db.sniperExperimental = experimental:GetChecked() and true or false
-        end
-        self.status:SetText(message)
-        self.status:SetTextColor(unpack(count and palette.green or palette.red))
-    end, nil, "selected")
-    text(parent, 14, -380, 380, "Find saved rules in ForeverForge Auction > Sniper > Targets.", 10, palette.muted)
+    self.start = button(parent, "Start", 14, -45, 70, function() self.budgetInput:ClearFocus(); self.intervalInput:ClearFocus(); sniper:start() end, nil, "start")
+    self.stop = button(parent, "Stop", 90, -45, 70, function() sniper:stop() end, nil, "stop")
+    local function refresh()
+        local ok, err = pcall(sniper.refresh, sniper)
+        if not ok then sniper:stop("Search error: " .. tostring(err)) end
+    end
+    self.refresh = button(parent, "Refresh", 166, -45, 80, refresh)
+    self.refresh:EnableMouseWheel(true)
+    self.refresh:SetScript("OnMouseWheel", refresh)
+    self.skip = button(parent, "Skip", 328, -45, 70, function() sniper:skip() end)
+    text(parent, 14, -78, 180, "SESSION BUDGET (GOLD)", 10, palette.muted)
+    text(parent, 214, -78, 180, "PRICE REFRESH (MIN)", 10, palette.muted)
+    local function setting(x, field, limit)
+        local input = CreateFrame("EditBox", nil, parent, "InputBoxTemplate")
+        input:SetSize(82, 23)
+        input:SetPoint("TOPLEFT", x, -94)
+        input:SetNumeric(true)
+        input:SetMaxLetters(5)
+        input:SetAutoFocus(false)
+        input:SetText(tostring(sniper.scanner.db[field]))
+        input:SetScript("OnEditFocusLost", function(control)
+            local value = tonumber(control:GetText())
+            if value and value >= 1 and value <= limit and not sniper.running then
+                sniper.scanner.db[field] = math.floor(value)
+            end
+            control:SetText(tostring(sniper.scanner.db[field]))
+        end)
+        input:SetScript("OnEnterPressed", function(control) control:ClearFocus() end)
+        input:SetScript("OnEscapePressed", function(control) control:ClearFocus() end)
+        return input
+    end
+    self.budgetInput = setting(14, "sessionBudget", 10000)
+    self.intervalInput = setting(214, "refreshMinutes", 30)
+    text(parent, 14, -123, 380, "Settings apply to the next session.", 10, palette.muted)
+    text(parent, 14, -143, 380, "NEXT OPPORTUNITY", 10, palette.muted)
+    self.item = text(parent, 14, -162, 380, "", 13, palette.gold)
+    self.item:SetHeight(36)
+    self.item:SetWordWrap(true)
+    self.details = text(parent, 14, -205, 380, "", 11, palette.muted)
+    self.details:SetHeight(48)
+    self.details:SetWordWrap(true)
+    self.buy = button(parent, "Buy displayed item", 14, -265, 384, function()
+        local ok, err = pcall(sniper.buy, sniper)
+        if not ok then sniper:stop("Purchase error: " .. tostring(err)) end
+    end, nil, "start")
+    self.budget = text(parent, 14, -301, 380, "", 11, palette.price)
+    self.diagnostics = text(parent, 14, -326, 380, "", 10, palette.muted)
+    self.diagnostics:SetHeight(40)
+    self.diagnostics:SetWordWrap(true)
+    text(parent, 14, -374, 380, "Scroll over Refresh to scan. 56–60 armor: unverified.", 10, palette.muted)
     return self
 end
 
 function View:render()
-    local count = 0
-    for _, formula in ipairs(addon.config.formulas) do
-        if not formula.provisional or self.experimental:GetChecked() then
-            count = count + 1
-        end
+    local sniper, entry = self.sniper, self.sniper.candidate
+    local pending = self.session.db.nativePending
+    self.status:SetText(pending and "Unconfirmed purchase — open Session to resolve" or sniper.status)
+    if sniper.refreshing then
+        local _, _, done, count = sniper.scanner:getStatus()
+        self.progress:SetValue(count > 0 and done / count or 0)
+        self.progress:Show()
+    else
+        self.progress:Hide()
     end
-    local managed, total, limit = addon.foreverForge.targetCounts()
-    self.counts:SetText(managed and string.format("Selected: %d | Saved by Forever DE: %d | Slots: %d/%d", count, managed, total, limit) or "Cannot read ForeverForge target list")
-    local budget = tonumber(self.budget:GetText()) or 0
-    self.total:SetText(string.format("Total caps: %g gold", count * budget))
-    for index, formula in ipairs(addon.config.formulas) do
-        local value, state = self.scanner:getThreshold(formula, time())
-        local enabled = not formula.provisional or self.experimental:GetChecked()
-        local ready = enabled and state == "ready" and value
-        local labels = {missing = "Scan reagents first", stale = "Refresh prices", failed = "Retry reagent", partial = "Incomplete prices"}
-        self.rows[index]:SetText(not enabled and "Excluded" or ready and addon.model.money(value) or labels[state] or state)
-        self.rows[index]:SetTextColor(unpack(not enabled and self.palette.muted or ready and self.palette.price or self.palette.orange))
+    self.start:SetEnabled(not sniper.running)
+    self.stop:SetEnabled(sniper.running == true)
+    self.skip:SetEnabled(entry ~= nil and not sniper.refreshing)
+    self.refresh:SetEnabled(sniper.running == true and not sniper.refreshing and not sniper.request and not entry and not self.session.db.nativePending)
+    for _, control in ipairs({self.start, self.stop, self.skip, self.refresh}) do control:SetAlpha(control:IsEnabled() and 1 or 0.45) end
+    if sniper.running then
+        self.budgetInput:Disable()
+        self.intervalInput:Disable()
+    else
+        self.budgetInput:Enable()
+        self.intervalInput:Enable()
     end
+    self.diagnostics:SetText(not sniper.refreshing and sniper.diagnostics or "Prices refresh automatically. Stop other AH scanners.")
+    self.item:SetText(entry and entry.name or "No opportunity ready")
+    local money = addon.model.money
+    self.details:SetText(entry and string.format("%s · Required level %d\nBuyout: %s   Expected return: %s\nExpected profit: %s", entry.group, entry.level, money(entry.cost), money(entry.revenue), money(entry.revenue - entry.cost)) or (sniper.refreshing and "Updating all six reagents before searching again." or sniper.running and "Waiting for a profitable listing." or "Press Start to scan and begin a session."))
+    local countdown = sniper.running and not sniper.refreshing and math.max(0, math.ceil((sniper.refreshAt or GetTime()) - GetTime()))
+    self.budget:SetText("Remaining: " .. money(self.session:remaining()) .. (countdown and string.format("  |  Refresh %d:%02d", math.floor(countdown / 60), countdown % 60) or ""))
+    self.buy:SetEnabled(entry ~= nil and sniper.running == true and not sniper.refreshing and GetTime() < sniper.refreshAt and not self.session.db.nativePending)
+    self.buy:SetAlpha(self.buy:IsEnabled() and 1 or 0.45)
 end

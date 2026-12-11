@@ -6,12 +6,13 @@ local supportedVersion = "2.16.2"
 local marker = "foreverDEManagedTarget"
 
 function integration.detect()
-    local metadata = C_AddOns and C_AddOns.GetAddOnMetadata or GetAddOnMetadata
     local api = ForeverForgeAuction
+    if type(api) ~= "table" then return nil end
+    local metadata = C_AddOns and C_AddOns.GetAddOnMetadata or GetAddOnMetadata
     if not metadata or metadata("ForeverForge_Auction", "Version") ~= supportedVersion then
         return nil
     end
-    if type(api) ~= "table" or type(api.Sniper) ~= "table" or type(api.Sniper.State) ~= "function"
+    if type(api.Sniper) ~= "table" or type(api.Sniper.State) ~= "function"
         or type(api.Sniper.ForgetDef) ~= "function" or type(api.Sniper.ActiveTile) ~= "function"
         or type(api.Fire) ~= "function" or type(api.PurchaseChain) ~= "function"
         or type(api.SniperUI) ~= "table" or type(api.SniperUI.MAX_TARGETS) ~= "number" then

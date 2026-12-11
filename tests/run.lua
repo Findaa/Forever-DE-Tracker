@@ -30,7 +30,7 @@ assert(model.money(12345) == "1g 23s 45c")
 assert(model.initialize({buffer = 100, scale = 0}).buffer == 50)
 assert(model.initialize({scale = 0}).scale == .65)
 assert(select(2, model.threshold(addon.config.formulas[1], db, {[11176] = "failed"}, time())) == "failed")
-assert(select(2, model.threshold(addon.config.formulas[1], db, {}, time()+91)) == "stale")
+assert(select(2, model.threshold(addon.config.formulas[1], db, {}, time()+model.maxAge(db)+1)) == "stale")
 assert(select(2, model.threshold(addon.config.formulas[1], model.initialize(), {}, time())) == "missing")
 print("PASS: six formulas, margin, formatting, settings, failed/stale/missing prices")
 local requests = {}
@@ -84,3 +84,78 @@ end
 
 testPartialResults()
 print("PASS: incomplete auction data remains explicitly provisional")
+
+local function testForeverForgeIntegration()
+    assert(loadfile("ForeverDE/ForeverForge.lua"))("ForeverDE", addon)
+    local integration = addon.foreverForge
+    local version = "2.16.2"
+    C_AddOns = {GetAddOnMetadata = function() return version end}
+    AuctionCategories = {{filters = {{classID = 4}}}, {filters = {{classID = 2}}}}
+    local manual = {search = "Manual", on = true, maxPrice = 42}
+    local targets = {manual}
+    local notified = 0
+    local forgotten = 0
+    ForeverForgeAuction = {
+        Sniper = {
+            State = function() return {targets = targets} end,
+            ForgetDef = function() forgotten = forgotten + 1 end,
+            ActiveTile = function() return nil end,
+        },
+        SniperUI = {MAX_TARGETS = 20},
+        PurchaseChain = function() return false end,
+        Fire = function(_, event)
+            assert(event == "SNIPER_CHANGED")
+            notified = notified + 1
+        end,
+    }
+    local fresh = model.initialize({buffer = 10})
+    for index, reagent in ipairs(addon.config.reagents) do
+        fresh.prices[reagent.id] = {price = prices[index], at = time()}
+    end
+    local scanner = addon.Scanner.new(fresh)
+    assert(integration.detect())
+    local managed, total, limit = integration.targetCounts()
+    assert(managed == 0 and total == 1 and limit == 20)
+    assert(integration.sync(scanner, 50, false) == 5)
+    assert(#targets == 6 and targets[1] == manual and manual.maxPrice == 42)
+    managed, total, limit = integration.targetCounts()
+    assert(managed == 5 and total == 6 and limit == 20)
+    assert(targets[2].catPath == "1" and targets[4].catPath == "2")
+    assert(targets[2].qualities[8] and targets[2].minLevel == 46 and targets[2].maxLevel == 50)
+    assert(targets[2].maxPrice == math.floor(expected[1] * .9))
+    for i = 2, #targets do
+        assert(targets[i].on == false and targets[i].spendCap == 500000 and targets[i].maxAvg == targets[i].maxPrice)
+    end
+    assert(integration.sync(scanner, 20, true) == 6 and #targets == 7 and forgotten == 5)
+    assert(integration.sync(scanner, 20, false) == 5 and #targets == 6 and forgotten == 11)
+    assert(not integration.sync(scanner, 0, false))
+    ForeverForgeAuction.Sniper.running = true
+    assert(not integration.sync(scanner, 50, false))
+    ForeverForgeAuction.Sniper.running = false
+    scanner:setAuctionOpen(true)
+    scanner:start()
+    assert(not integration.sync(scanner, 50, false))
+    scanner:stop()
+    fresh.prices[11176].partial = true
+    assert(not integration.sync(scanner, 50, false))
+    fresh.prices[11176].partial = false
+    fresh.prices[11176].at = time() - model.maxAge(fresh) - 1
+    assert(not integration.sync(scanner, 50, false))
+    fresh.prices[11176].at = time()
+    ForeverForgeAuction.SniperUI.MAX_TARGETS = 5
+    assert(not integration.sync(scanner, 50, false) and #targets == 6)
+    ForeverForgeAuction.SniperUI.MAX_TARGETS = 20
+    targets[7] = targets[2]
+    assert(not integration.sync(scanner, 50, false))
+    targets[7] = nil
+    version = "2.16.3"
+    assert(not integration.detect() and not integration.sync(scanner, 50, false))
+    ForeverForgeAuction = nil
+    assert(not integration.detect() and not integration.busy())
+    assert(notified == 3 and targets[1] == manual)
+end
+
+testForeverForgeIntegration()
+print("PASS: optional integration, target mapping, disabled targets, resync, experimental opt-in, freshness, capacity, busy guards, version gating")
+
+assert(loadfile("tests/native.lua"))()

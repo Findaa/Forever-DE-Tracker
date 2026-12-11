@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.2.0
+
+- Move navigation to the top: Market, Sniper, Session and optional Export.
+- Add native equipment browse and single-item search with manual purchase confirmation.
+- Add session budgets, confirmed purchase records, expected returns and ROI.
+- Automatically start and end buying sessions with the native Sniper. Merge adjacent completed sessions from history.
+- Automatically pause equipment searches for a single reagent refresh cycle at a configurable interval (default two minutes), then resume the same session.
+- Reuse the Market status panel styling in Sniper, with a reagent refresh progress bar.
+- Move session budget and refresh settings into Sniper, display the refresh countdown, and disable conflicting controls during scans.
+- Preserve the existing optional ForeverForge export.
+- Improve native sniper browse handling, cached search refresh and scan diagnostics.
+- Fix rejection of grouped non-stackable equipment listings; use sample links when available.
+- Shorten the native query interval to 750ms while retaining AH throttling, rank browse candidates and report rejection reasons and timing.
+- Add a manual Refresh control with mouse-wheel support; include experimental 56–60 armor with a warning.
+- Keep native Sniper independent of optional ForeverForge; explain pending purchases and allow manual reconciliation from Session.
+- Development candidate: in-game API and layout testing pending.
+
 ## 1.1.1
 
 - Refined native UI colors, hover states, active tabs and tab-specific window height. No new assets.

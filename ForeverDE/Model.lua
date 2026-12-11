@@ -12,6 +12,8 @@ function model.initialize(saved)
     db.prices = type(db.prices) == "table" and db.prices or {}
     db.buffer = model.clamp(tonumber(db.buffer) or 0, 0, 50)
     db.scale = model.clamp(tonumber(db.scale) or 1, 0.65, 1.5)
+    db.sessionBudget = math.floor(model.clamp(tonumber(db.sessionBudget) or 50, 1, 10000))
+    db.refreshMinutes = math.floor(model.clamp(tonumber(db.refreshMinutes) or 2, 1, 30))
     return db
 end
 
@@ -28,6 +30,10 @@ function model.price(db, id, now)
     return entry.price, math.max(0, now - entry.at)
 end
 
+function model.maxAge(db)
+    return math.max(config.maxAge, db.refreshMinutes * 60 + config.queryInterval * (#config.reagents - 1) + config.queryTimeout)
+end
+
 function model.threshold(formula, db, phases, now)
     local total = 0
     local missing, stale, failed, partial = false, false, false, false
@@ -38,7 +44,7 @@ function model.threshold(formula, db, phases, now)
             failed = true
         elseif not price then
             missing = true
-        elseif age > config.maxAge then
+        elseif age > model.maxAge(db) then
             stale = true
         else
             total = total + price * quantity
