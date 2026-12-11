@@ -189,18 +189,43 @@ function UI.new(scanner, db, addonName, sniper, session)
         text(market, x, y, 54, formula.level, 11, {0.73, 0.76, 0.81})
         self.values[index] = text(market, x + 55, y, 115, "", 12, palette.green, "RIGHT")
     end
-    self.margin = text(market, 14, -325, 106, "", 11, {0.86, 0.87, 0.9})
-    local function buffer(delta)
-        db.buffer = model.clamp(db.buffer + delta, 0, 50)
+    text(market, 14, -325, 45, "Buffer:", 11, {0.86, 0.87, 0.9})
+    local input = CreateFrame("EditBox", nil, market, "InputBoxTemplate")
+    input:SetSize(38, 22)
+    input:SetPoint("TOPLEFT", 63, -320)
+    input:SetAutoFocus(false)
+    input:SetJustifyH("CENTER")
+    input:SetText(tostring(db.buffer))
+    self.margin = input
+    text(market, 104, -325, 14, "%", 11, palette.muted)
+    local function setBuffer(value)
+        local valid = model.parseBuffer(value)
+        if valid ~= nil and valid ~= db.buffer then
+            db.buffer = valid
+            if sniper.candidate then sniper:skip() end
+        end
+        input:SetText(tostring(db.buffer))
         self:render()
     end
+    local function buffer(delta)
+        input:ClearFocus()
+        setBuffer(model.clamp(db.buffer + delta, 0, 50))
+    end
+    input:SetScript("OnEditFocusLost", function(control) setBuffer(control:GetText()) end)
+    input:SetScript("OnEnterPressed", function(control) control:ClearFocus() end)
+    input:SetScript("OnEscapePressed", function(control)
+        control:SetText(tostring(db.buffer))
+        control:ClearFocus()
+    end)
+    input:EnableMouseWheel(true)
+    input:SetScript("OnMouseWheel", function(_, delta) buffer(delta > 0 and 1 or -1) end)
     local function scale(delta)
         db.scale = model.clamp(db.scale + delta, 0.65, 1.5)
         frame:SetScale(db.scale)
         self:render()
     end
-    button(market, "-", 112, -320, 24, function() buffer(-5) end)
-    button(market, "+", 140, -320, 24, function() buffer(5) end)
+    button(market, "-", 122, -320, 24, function() buffer(-5) end)
+    button(market, "+", 150, -320, 24, function() buffer(5) end)
     self.zoom = text(market, 235, -325, 81, "", 11, palette.muted, "RIGHT")
     local zoomIcon = "Interface\\Common\\UI-Searchbox-Icon"
     button(market, "-", 322, -320, 35, function() scale(-0.1) end, zoomIcon)
@@ -226,7 +251,7 @@ function UI.new(scanner, db, addonName, sniper, session)
     local pages = {
         {name = "Market", frame = market, height = 395},
         {name = "Sniper", frame = self.nativeView.frame, height = 479},
-        {name = "Session", frame = self.sessionView.frame, height = 465},
+        {name = "Session", frame = self.sessionView.frame, height = 496},
     }
     if addon.foreverForge.detect() then
         local export = page(30)
@@ -234,6 +259,7 @@ function UI.new(scanner, db, addonName, sniper, session)
         table.insert(pages, {name = "Export", frame = export, height = 432})
     end
     local function selectTab(selected)
+        if input:HasFocus() then input:ClearFocus() end
         for index, entry in ipairs(pages) do
             if index == selected then entry.frame:Show() else entry.frame:Hide() end
             tabs[index]:SetFDEStyle(index == selected and "selected" or "normal")
@@ -245,6 +271,7 @@ function UI.new(scanner, db, addonName, sniper, session)
         local selected = index
         tabs[index] = button(frame, entry.name, 14 + (index - 1) * 97, -48, 91, function() selectTab(selected) end)
     end
+    self.nativeView.openSession = function() selectTab(3) end
     selectTab(1)
     return self
 end
@@ -306,7 +333,9 @@ function UI:render()
     self.marketStart:SetAlpha(self.sniper.running and 0.45 or 1)
     self.marketStop:SetAlpha(self.sniper.running and 0.45 or 1)
     self.status:SetText(active and (done .. "/" .. count .. "  |  " .. status) or self.sniper.running and "Sniper active — automatic price refresh enabled" or status)
-    self.margin:SetText("Buffer: " .. self.db.buffer .. "%")
+    if not self.margin:HasFocus() then
+        self.margin:SetText(tostring(self.db.buffer))
+    end
     self.zoom:SetText(string.format("Zoom: %d%%", math.floor(self.db.scale * 100 + 0.5)))
     for _, reagent in ipairs(config.reagents) do self:renderRow(reagent, now, clock) end
     for index, formula in ipairs(config.formulas) do

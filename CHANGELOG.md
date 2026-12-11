@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.1
+
+- Keep the active session and its remaining budget while reviewing an uncertain purchase; resume automatically after reconciliation. Add direct navigation from Sniper to purchase review.
+
+- Clarify pending purchases in Sniper and Session, display the item and cost, show a countdown before manual review, and explain how to record or clear a purchase.
+
+- Allow direct entry of the profit buffer (whole percentages from 0 to 50), with mouse-wheel adjustment and existing plus/minus controls.
+- Reject invalid entries, preserve the last valid buffer, and clear the displayed sniper opportunity when the buffer changes.
+
 ## 1.2.0
 
 - Move navigation to the top: Market, Sniper, Session and optional Export.

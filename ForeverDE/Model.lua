@@ -7,10 +7,18 @@ function model.clamp(value, minimum, maximum)
     return math.max(minimum, math.min(maximum, value))
 end
 
+function model.parseBuffer(value)
+    local number = tonumber(value)
+    if not number or number ~= number or number < 0 or number > 50 or number % 1 ~= 0 then
+        return nil
+    end
+    return number
+end
+
 function model.initialize(saved)
     local db = type(saved) == "table" and saved or {}
     db.prices = type(db.prices) == "table" and db.prices or {}
-    db.buffer = model.clamp(tonumber(db.buffer) or 0, 0, 50)
+    db.buffer = model.parseBuffer(math.floor(model.clamp(tonumber(db.buffer) or 0, 0, 50))) or 0
     db.scale = model.clamp(tonumber(db.scale) or 1, 0.65, 1.5)
     db.sessionBudget = math.floor(model.clamp(tonumber(db.sessionBudget) or 50, 1, 10000))
     db.refreshMinutes = math.floor(model.clamp(tonumber(db.refreshMinutes) or 2, 1, 30))

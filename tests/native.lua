@@ -203,3 +203,47 @@ end
 
 testFastGroupedEquipment()
 print("PASS: grouped equipment, missing link fallback, refresh throttle, manual purchase, experimental armor and stackable rejection")
+
+local function testReviewResumesSession()
+    local db = addon.model.initialize({sessionBudget = 25, refreshMinutes = 3, buffer = 12})
+    for _, reagent in ipairs(addon.config.reagents) do db.prices[reagent.id] = {price = 10000, at = time()} end
+    local market = addon.Scanner.new(db)
+    market:setAuctionOpen(true)
+    local history = addon.Session.new(db)
+    local native = addon.Sniper.new(market, history)
+    native:start()
+    local active = history:current()
+    local refreshAt = native.refreshAt
+    local queries = 0
+    C_AuctionHouse.SendBrowseQuery = function() queries = queries + 1 end
+    local pending = {id = 810, name = "Test", cost = 10000, revenue = 20000, requestedAt = time()}
+    assert(history:reserve(pending))
+    assert(history:remaining() == 0 and history:available() == 240000)
+    assert(not native:review(pending, true))
+    local busy = addon.foreverForge.busy
+    addon.foreverForge.busy = function() return true end
+    native:tick()
+    assert(native.running and not active.ended and queries == 0)
+    addon.foreverForge.busy = busy
+    clock = clock + 31
+    native:tick()
+    assert(queries == 0 and native.running and history:current() == active)
+    assert(native:review(pending, true) and not native:review(pending, true))
+    assert(active.spent == 10000 and history:available() == 240000)
+    assert(native.running and not active.ended and native.refreshAt == refreshAt)
+    assert(db.sessionBudget == 25 and db.refreshMinutes == 3 and db.buffer == 12)
+    local second = {id = 811, cost = 20000, revenue = 30000, requestedAt = time() - 31}
+    assert(history:reserve(second) and history:available() == 220000)
+    assert(native:review(second, false))
+    assert(active.spent == 10000 and history:available() == 240000)
+    clock = clock + 1
+    native:tick()
+    assert(queries == 1 and native.running and history:current() == active)
+    local third = {id = 812, cost = 10000, revenue = 20000, requestedAt = time() - 31}
+    assert(history:reserve(third))
+    native:stop()
+    assert(native:review(third, false) and not native.running and active.ended)
+end
+
+testReviewResumesSession()
+print("PASS: review preserves session, settings and budget; automatic resume and explicit stop")
