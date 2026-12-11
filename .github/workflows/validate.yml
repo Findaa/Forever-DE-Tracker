@@ -1,0 +1,18 @@
+name: Validate addon
+on:
+  push:
+    branches: [master, develop]
+  pull_request:
+    branches: [master, develop]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y lua5.1
+      - run: |
+          for file in ForeverDE/*.lua; do luac5.1 -p "$file"; done
+          lua5.1 tests/run.lua
+          while IFS= read -r file; do test -f "ForeverDE/$file"; done < <(grep '\.lua$' ForeverDE/ForeverDE.toc)

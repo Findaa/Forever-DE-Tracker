@@ -1,0 +1,11 @@
+## Interface: 16001
+## Title: Forever DE
+## Notes: Live disenchant values and auction diagnostics
+## Version: 1.0.2
+## SavedVariablesPerCharacter: ForeverDEDB
+Config.lua
+Model.lua
+Auction.lua
+Scanner.lua
+UI.lua
+ForeverDE.lua
