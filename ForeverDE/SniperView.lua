@@ -18,6 +18,10 @@ function View.new(parent, sniper, session, widgets, palette)
     self.refresh = button(parent, "Refresh", 166, -45, 80, refresh)
     self.refresh:EnableMouseWheel(true)
     self.refresh:SetScript("OnMouseWheel", refresh)
+    self.review = button(parent, "Review purchase", 166, -45, 156, function()
+        if self.openSession then self.openSession() end
+    end, nil, "selected")
+    self.review:Hide()
     self.skip = button(parent, "Skip", 328, -45, 70, function() sniper:skip() end)
     text(parent, 14, -78, 180, "SESSION BUDGET (GOLD)", 10, palette.muted)
     text(parent, 214, -78, 180, "PRICE REFRESH (MIN)", 10, palette.muted)
@@ -52,7 +56,13 @@ function View.new(parent, sniper, session, widgets, palette)
     self.details:SetWordWrap(true)
     self.buy = button(parent, "Buy displayed item", 14, -265, 384, function()
         local ok, err = pcall(sniper.buy, sniper)
-        if not ok then sniper:stop("Purchase error: " .. tostring(err)) end
+        if not ok then
+            if session.db.nativePending then
+                sniper.status = "Purchase uncertain — review in Session"
+            else
+                sniper:stop("Purchase error: " .. tostring(err))
+            end
+        end
     end, nil, "start")
     self.budget = text(parent, 14, -301, 380, "", 11, palette.price)
     self.diagnostics = text(parent, 14, -326, 380, "", 10, palette.muted)
@@ -64,8 +74,14 @@ end
 
 function View:render()
     local sniper, entry = self.sniper, self.sniper.candidate
-    local pending = self.session.db.nativePending
-    self.status:SetText(pending and "Unconfirmed purchase — open Session to resolve" or sniper.status)
+    local wait = self.session:pendingReviewWait()
+    if wait == nil then
+        self.status:SetText(sniper.status)
+    elseif wait > 0 then
+        self.status:SetText(string.format("Waiting for purchase confirmation — review in %ds", wait))
+    else
+        self.status:SetText(sniper.running and "Session paused — review purchase to resume" or "Review outstanding purchase before starting")
+    end
     if sniper.refreshing then
         local _, _, done, count = sniper.scanner:getStatus()
         self.progress:SetValue(count > 0 and done / count or 0)
@@ -73,9 +89,11 @@ function View:render()
     else
         self.progress:Hide()
     end
-    self.start:SetEnabled(not sniper.running)
+    self.review:SetShown(wait ~= nil)
+    self.refresh:SetShown(wait == nil)
+    self.start:SetEnabled(not sniper.running and wait == nil)
     self.stop:SetEnabled(sniper.running == true)
-    self.skip:SetEnabled(entry ~= nil and not sniper.refreshing)
+    self.skip:SetEnabled(entry ~= nil and not sniper.refreshing and wait == nil)
     self.refresh:SetEnabled(sniper.running == true and not sniper.refreshing and not sniper.request and not entry and not self.session.db.nativePending)
     for _, control in ipairs({self.start, self.stop, self.skip, self.refresh}) do control:SetAlpha(control:IsEnabled() and 1 or 0.45) end
     if sniper.running then
@@ -88,9 +106,9 @@ function View:render()
     self.diagnostics:SetText(not sniper.refreshing and sniper.diagnostics or "Prices refresh automatically. Stop other AH scanners.")
     self.item:SetText(entry and entry.name or "No opportunity ready")
     local money = addon.model.money
-    self.details:SetText(entry and string.format("%s · Required level %d\nBuyout: %s   Expected return: %s\nExpected profit: %s", entry.group, entry.level, money(entry.cost), money(entry.revenue), money(entry.revenue - entry.cost)) or (sniper.refreshing and "Updating all six reagents before searching again." or sniper.running and "Waiting for a profitable listing." or "Press Start to scan and begin a session."))
-    local countdown = sniper.running and not sniper.refreshing and math.max(0, math.ceil((sniper.refreshAt or GetTime()) - GetTime()))
-    self.budget:SetText("Remaining: " .. money(self.session:remaining()) .. (countdown and string.format("  |  Refresh %d:%02d", math.floor(countdown / 60), countdown % 60) or ""))
+    self.details:SetText(entry and string.format("%s · Required level %d\nBuyout: %s   Expected return: %s\nExpected profit: %s", entry.group, entry.level, money(entry.cost), money(entry.revenue), money(entry.revenue - entry.cost)) or (wait ~= nil and (sniper.running and "Review the purchase to continue the same session." or "Review the purchase before starting a new session.") or sniper.refreshing and "Updating all six reagents before searching again." or sniper.running and "Waiting for a profitable listing." or "Press Start to scan and begin a session."))
+    local countdown = sniper.running and wait == nil and not sniper.refreshing and math.max(0, math.ceil((sniper.refreshAt or GetTime()) - GetTime()))
+    self.budget:SetText("Remaining: " .. money(self.session:available()) .. (countdown and string.format("  |  Refresh %d:%02d", math.floor(countdown / 60), countdown % 60) or ""))
     self.buy:SetEnabled(entry ~= nil and sniper.running == true and not sniper.refreshing and GetTime() < sniper.refreshAt and not self.session.db.nativePending)
     self.buy:SetAlpha(self.buy:IsEnabled() and 1 or 0.45)
 end

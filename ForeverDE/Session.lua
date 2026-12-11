@@ -49,10 +49,22 @@ function Session:merge(index)
     return true
 end
 
-function Session:remaining()
+function Session:pendingReviewWait()
+    local pending = self.db.nativePending
+    if not pending then return nil end
+    return math.max(0, math.ceil(30 - (time() - (pending.requestedAt or 0))))
+end
+
+function Session:available()
     local current = self:current()
-    if not current or current.ended or self.db.nativePending then return 0 end
-    return math.max(0, current.budget - current.spent)
+    if not current or current.ended then return 0 end
+    local pending = self.db.nativePending
+    return math.max(0, current.budget - current.spent - (pending and pending.cost or 0))
+end
+
+function Session:remaining()
+    if self.db.nativePending then return 0 end
+    return self:available()
 end
 
 function Session:reserve(entry)

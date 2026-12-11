@@ -159,3 +159,95 @@ testForeverForgeIntegration()
 print("PASS: optional integration, target mapping, disabled targets, resync, experimental opt-in, freshness, capacity, busy guards, version gating")
 
 assert(loadfile("tests/native.lua"))()
+
+for _, value in ipairs({0, 1, 23, 50, "17"}) do
+    assert(model.parseBuffer(value) == tonumber(value))
+end
+for _, value in ipairs({-1, 51, 2.5, "", "abc", "1e309", 0/0}) do
+    assert(model.parseBuffer(value) == nil)
+end
+print("PASS: buffer input validation")
+
+local function testPurchaseReview()
+    local addon = {}
+    for _, name in ipairs({"Config", "Model", "Session", "Sniper", "SessionView"}) do
+        assert(loadfile("ForeverDE/" .. name .. ".lua"))("ForeverDE", addon)
+    end
+    local now = 1000
+    time = function() return now end
+    date = os.date
+    unpack = unpack or table.unpack
+    local function control()
+        return {
+            SetHeight = function() end,
+            SetWordWrap = function() end,
+            SetTextColor = function() end,
+            SetAlpha = function() end,
+            SetText = function(self, value) self.value = value end,
+            SetEnabled = function(self, enabled) self.enabled = enabled end,
+            IsEnabled = function(self) return self.enabled end,
+            SetShown = function(self, shown) self.shown = shown end,
+        }
+    end
+    local widgets = {
+        text = control,
+        button = function(_, _, _, _, _, click)
+            local result = control()
+            result.click = click
+            return result
+        end,
+    }
+    local opened
+    StaticPopupDialogs = {}
+    StaticPopup_Show = function(_, name, cost, data)
+        opened = {name = name, cost = cost, data = data}
+    end
+    local session = addon.Session.new({})
+    assert(session:start(50))
+    local sniper = addon.Sniper.new({}, session)
+    sniper.running = true
+    local active = session:current()
+    local view = addon.SessionView.new({}, session, sniper, widgets, {orange = {1, 0.5, 0}, muted = {0.5, 0.5, 0.5}})
+    local popup = StaticPopupDialogs.FOREVERDE_RESOLVE_PENDING
+    view:render()
+    assert(not view.resolve.shown and session:pendingReviewWait() == nil)
+    local pending = {id = 10, name = "Test Sword", cost = 10000, revenue = 15000, requestedAt = now}
+    assert(session:reserve(pending))
+    view:render()
+    assert(view.resolve.shown and not view.resolve.enabled and session:pendingReviewWait() == 30)
+    assert(view.status.value:find("Test Sword", 1, true))
+    view.resolve.click()
+    assert(not opened)
+    now = now + 30
+    view:render()
+    assert(view.resolve.enabled and session:pendingReviewWait() == 0)
+    view.resolve.click()
+    assert(opened.name == "Test Sword" and opened.data == pending)
+    popup.OnAccept(nil, opened.data)
+    popup.OnAccept(nil, opened.data)
+    view:render()
+    assert(session:current().spent == 10000 and #session:current().purchases == 1 and not view.resolve.shown)
+    local second = {id = 11, name = "Test Armor", cost = 20000, revenue = 30000, requestedAt = now - 30}
+    assert(session:reserve(second))
+    popup.OnAlt(nil, pending)
+    assert(session.db.nativePending == second)
+    view:render()
+    view.resolve.click()
+    popup.OnAlt(nil, opened.data)
+    view:render()
+    assert(not session.db.nativePending and session:current().spent == 10000 and not view.resolve.shown)
+    assert(view.status.value:find("Request cleared", 1, true))
+    assert(sniper.running and session:current() == active and not active.ended and active.budget == 500000)
+    local third = {id = 12, name = "Test Helm", cost = 10000, revenue = 15000, requestedAt = now - 30}
+    assert(session:reserve(third))
+    view:render()
+    view.resolve.click()
+    assert(session:confirm(12))
+    popup.OnAccept(nil, opened.data)
+    popup.OnAlt(nil, opened.data)
+    view:render()
+    assert(session:current().spent == 20000 and #session:current().purchases == 2 and not view.resolve.shown)
+end
+
+testPurchaseReview()
+print("PASS: pending review countdown, popup details, manual record/clear, duplicate and late callback protection")

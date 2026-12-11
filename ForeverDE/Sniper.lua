@@ -119,9 +119,16 @@ end
 
 function Sniper:tick()
     if not self.running then return end
-    if not self.scanner.opened or addon.foreverForge.busy() or (not self.refreshing and select(2, self.scanner:getStatus())) then self:stop("Another scanner active or AH closed"); return end
+    if not self.scanner.opened then
+        self:stop("AH closed")
+        return
+    end
     if self.session.db.nativePending then
-        self.status = "Awaiting purchase confirmation; check AH if delayed"
+        self.status = "Session paused — awaiting purchase confirmation"
+        return
+    end
+    if addon.foreverForge.busy() or (not self.refreshing and select(2, self.scanner:getStatus())) then
+        self:stop("Another scanner active")
         return
     end
     if self.session:remaining() <= 0 then self:stop("Budget exhausted"); return end
@@ -285,4 +292,18 @@ function Sniper:confirm(id)
         self.status = "Purchase confirmed"
         self.nextAt = math.max(self.nextAt, GetTime() + config.sniperQueryInterval)
     end
+end
+
+function Sniper:review(pending, purchased)
+    if not pending or self.session.db.nativePending ~= pending or self.session:pendingReviewWait() ~= 0 then
+        return false
+    end
+    if purchased then
+        if not self.session:confirm(pending.id) then return false end
+    else
+        self.session.db.nativePending = nil
+    end
+    self.nextAt = math.max(self.nextAt, GetTime() + config.sniperQueryInterval)
+    self.status = self.running and "Purchase reviewed — resuming session" or "Purchase reviewed — session ended"
+    return true
 end
