@@ -2,11 +2,14 @@
 ## Title: Forever DE
 ## Author: Findaa
 ## Notes: Live disenchant values and auction diagnostics
-## Version: 1.0.3
+## Version: 1.1.1
+## OptionalDeps: ForeverForge_Auction
 ## SavedVariablesPerCharacter: ForeverDEDB
 Config.lua
 Model.lua
 Auction.lua
 Scanner.lua
+ForeverForge.lua
+SniperView.lua
 UI.lua
 ForeverDE.lua

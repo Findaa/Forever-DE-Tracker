@@ -5,12 +5,18 @@ UI.__index = UI
 addon.UI = UI
 
 local palette = {
-    gold = {0.91, 0.76, 0.43},
-    muted = {0.57, 0.61, 0.68},
-    green = {0.48, 0.86, 0.61},
+    gold = {0.90, 0.74, 0.40},
+    muted = {0.57, 0.60, 0.64},
+    green = {0.51, 0.81, 0.60},
     red = {1, 0.35, 0.35},
     orange = {1, 0.55, 0.3},
     price = {0.94, 0.83, 0.57},
+}
+local buttonStyles = {
+    normal = {background = {0.14, 0.16, 0.19}, border = {0.25, 0.28, 0.32}, text = {0.71, 0.73, 0.79}},
+    start = {background = {0.14, 0.22, 0.18}, border = {0.24, 0.39, 0.30}, text = {0.51, 0.81, 0.60}},
+    stop = {background = {0.22, 0.15, 0.16}, border = {0.40, 0.26, 0.28}, text = {0.91, 0.59, 0.59}},
+    selected = {background = {0.26, 0.22, 0.13}, border = {0.56, 0.44, 0.25}, text = palette.gold},
 }
 local white = "Interface\\Buttons\\WHITE8X8"
 
@@ -32,19 +38,41 @@ local function panel(parent, x, y, width, height, color)
     texture:SetColorTexture(color[1], color[2], color[3], 1)
 end
 
-local function button(parent, caption, x, y, width, callback)
+local function button(parent, caption, x, y, width, callback, iconTexture, style)
     local control = CreateFrame("Button", nil, parent, "BackdropTemplate")
     control:SetSize(width, 22)
     control:SetPoint("TOPLEFT", x, y)
     control:SetBackdrop({bgFile = white, edgeFile = white, edgeSize = 1})
-    control:SetBackdropColor(0.13, 0.15, 0.19, 1)
-    control:SetBackdropBorderColor(0.36, 0.32, 0.25, 1)
     local label = control:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    label:SetPoint("CENTER")
+    local icon
+    if iconTexture then
+        icon = control:CreateTexture(nil, "ARTWORK")
+        icon:SetSize(12, 12)
+        icon:SetPoint("CENTER", control, "CENTER", -7, 0)
+        icon:SetTexture(iconTexture)
+        icon:SetVertexColor(unpack(palette.gold))
+        label:SetPoint("CENTER", control, "CENTER", 7, 0)
+    else
+        label:SetPoint("CENTER")
+    end
     label:SetText(caption)
-    label:SetTextColor(unpack(palette.gold))
-    control:SetScript("OnEnter", function(self) self:SetBackdropColor(0.25, 0.22, 0.16, 1) end)
-    control:SetScript("OnLeave", function(self) self:SetBackdropColor(0.13, 0.15, 0.19, 1) end)
+    local current = buttonStyles[style or "normal"]
+    local function paint(hover)
+        local r, g, b = unpack(current.background)
+        local lift = hover and 0.055 or 0
+        control:SetBackdropColor(r + lift, g + lift, b + lift, 1)
+        local br, bg, bb = unpack(current.border)
+        control:SetBackdropBorderColor(br, bg, bb, 1)
+        label:SetTextColor(unpack(current.text))
+        if icon then icon:SetVertexColor(unpack(current.text)) end
+    end
+    function control:SetFDEStyle(name)
+        current = buttonStyles[name]
+        paint(false)
+    end
+    paint(false)
+    control:SetScript("OnEnter", function() paint(true) end)
+    control:SetScript("OnLeave", function() paint(false) end)
     control:SetScript("OnClick", callback)
     return control
 end
@@ -67,7 +95,7 @@ function UI.new(scanner, db, addonName)
     local self = setmetatable({scanner = scanner, db = db, rows = {}, values = {}}, UI)
     local frame = CreateFrame("Frame", "ForeverDEPanel", UIParent, "BackdropTemplate")
     self.frame = frame
-    frame:SetSize(410, 358)
+    frame:SetSize(410, 365)
     frame:SetPoint("CENTER", UIParent, "CENTER", 250, 0)
     frame:SetFrameStrata("DIALOG")
     frame:SetClampedToScreen(true)
@@ -82,8 +110,8 @@ function UI.new(scanner, db, addonName)
     end)
     frame:SetBackdrop({bgFile = white, edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 10,
         insets = {left = 3, right = 3, top = 3, bottom = 3}})
-    frame:SetBackdropColor(0.055, 0.063, 0.078, 0.99)
-    frame:SetBackdropBorderColor(0.65, 0.49, 0.24, 1)
+    frame:SetBackdropColor(0.09, 0.10, 0.12, 0.99)
+    frame:SetBackdropBorderColor(0.44, 0.37, 0.25, 1)
     frame:SetScale(db.scale)
     if type(db.position) == "table" and type(db.position[1]) == "string" and type(db.position[2]) == "string"
         and type(db.position[3]) == "number" and type(db.position[4]) == "number" then
@@ -93,30 +121,42 @@ function UI.new(scanner, db, addonName)
     text(frame, 13, -11, 330, "Forever DE", 18, palette.gold)
     text(frame, 14, -32, 320, "DISENCHANTING MARKET INTELLIGENCE", 9, palette.muted)
     button(frame, "X", 374, -10, 23, function() frame:Hide() end)
-    panel(frame, 12, -49, 386, 22, {0.10, 0.17, 0.14})
-    self.status = text(frame, 19, -55, 372, "", 10, palette.green)
-    self.progress = bar(frame, 12, -72, 386)
-    text(frame, 14, -79, 220, "ENCHANTING MATERIALS", 10, palette.muted)
-    text(frame, 256, -79, 90, "UNIT BUYOUT", 10, palette.muted, "RIGHT")
-    text(frame, 350, -79, 44, "AGE", 10, palette.muted, "RIGHT")
+    local market = CreateFrame("Frame", nil, frame)
+    market:SetAllPoints(frame)
+    self.market = market
+    panel(market, 12, -49, 386, 22, {0.14, 0.22, 0.18})
+    self.status = text(market, 19, -55, 372, "", 10, palette.green)
+    self.progress = bar(market, 12, -72, 386)
+    button(market, "Start", 14, -78, 70, function()
+        scanner:start()
+        self:render()
+    end, nil, "start")
+    button(market, "Stop", 90, -78, 70, function()
+        scanner:stop()
+        self:render()
+    end, nil, "stop")
+    button(market, "Log", 354, -78, 44, function() self:log() end)
+    text(market, 14, -103, 220, "ENCHANTING MATERIALS", 10, palette.muted)
+    text(market, 256, -103, 90, "UNIT BUYOUT", 10, palette.muted, "RIGHT")
+    text(market, 350, -103, 44, "AGE", 10, palette.muted, "RIGHT")
     for index, reagent in ipairs(config.reagents) do
         local id = reagent.id
-        local y = -94 - (index - 1) * 21
+        local y = -116 - (index - 1) * 18
         local shade = (index % 2) * 0.025
-        panel(frame, 12, y, 386, 20, {0.09 + shade, 0.10 + shade, 0.13 + shade})
-        local icon = frame:CreateTexture(nil, "ARTWORK")
+        panel(market, 12, y, 386, 17, {0.12 + shade, 0.135 + shade, 0.16 + shade})
+        local icon = market:CreateTexture(nil, "ARTWORK")
         icon:SetPoint("TOPLEFT", 16, y - 2)
-        icon:SetSize(16, 16)
+        icon:SetSize(14, 14)
         local color = index < 3 and {0.86, 0.87, 0.90} or index < 5 and {0.48, 0.82, 0.55} or {0.46, 0.67, 0.96}
-        text(frame, 38, y - 4, 212, reagent.name, 11, color)
+        text(market, 38, y - 2, 212, reagent.name, 11, color)
         local row = {
             icon = icon,
-            price = text(frame, 244, y - 4, 102, "", 11, palette.price, "RIGHT"),
-            age = text(frame, 350, y - 4, 44, "", 10, palette.muted, "RIGHT"),
-            loading = bar(frame, 275, y - 15, 70),
+            price = text(market, 244, y - 2, 102, "", 11, palette.price, "RIGHT"),
+            age = text(market, 350, y - 2, 44, "", 10, palette.muted, "RIGHT"),
+            loading = bar(market, 275, y - 13, 70),
         }
-        row.retry = button(frame, "!", 377, y - 1, 18, function() scanner:retry(id); self:render() end)
-        row.retry:SetHeight(18)
+        row.retry = button(market, "!", 377, y - 1, 18, function() scanner:retry(id); self:render() end)
+        row.retry:SetHeight(16)
         row.retry:SetBackdrop(nil)
         local dot = row.retry:CreateTexture(nil, "ARTWORK")
         dot:SetAllPoints()
@@ -130,21 +170,21 @@ function UI.new(scanner, db, addonName)
         row.retry:Hide()
         self.rows[id] = row
     end
-    text(frame, 14, -225, 375, "MAXIMUM BUYOUT  /  REQUIRED LEVEL", 10, palette.muted)
-    panel(frame, 12, -241, 190, 75, {0.10, 0.13, 0.17})
-    panel(frame, 208, -241, 190, 75, {0.16, 0.13, 0.09})
-    text(frame, 20, -247, 175, "ARMOR", 11, {0.67, 0.76, 0.88})
-    text(frame, 216, -247, 175, "WEAPONS", 11, palette.gold)
+    text(market, 14, -225, 375, "MAXIMUM BUYOUT  /  REQUIRED LEVEL", 10, palette.muted)
+    panel(market, 12, -241, 190, 75, {0.13, 0.18, 0.23})
+    panel(market, 208, -241, 190, 75, {0.20, 0.17, 0.12})
+    text(market, 20, -247, 175, "ARMOR", 11, {0.67, 0.76, 0.88})
+    text(market, 216, -247, 175, "WEAPONS", 11, palette.gold)
     local groupX = { Armor = 20, Weapons = 216 }
     local groupRows = { Armor = 0, Weapons = 0 }
     for index, formula in ipairs(config.formulas) do
         local x = groupX[formula.group]
         local y = -263 - groupRows[formula.group] * 17
         groupRows[formula.group] = groupRows[formula.group] + 1
-        text(frame, x, y, 54, formula.level, 11, {0.73, 0.76, 0.81})
-        self.values[index] = text(frame, x + 55, y, 115, "", 12, palette.green, "RIGHT")
+        text(market, x, y, 54, formula.level, 11, {0.73, 0.76, 0.81})
+        self.values[index] = text(market, x + 55, y, 115, "", 12, palette.green, "RIGHT")
     end
-    self.margin = text(frame, 14, -325, 106, "", 11, {0.86, 0.87, 0.9})
+    self.margin = text(market, 14, -325, 106, "", 11, {0.86, 0.87, 0.9})
     local function buffer(delta)
         db.buffer = model.clamp(db.buffer + delta, 0, 50)
         self:render()
@@ -152,14 +192,14 @@ function UI.new(scanner, db, addonName)
     local function scale(delta)
         db.scale = model.clamp(db.scale + delta, 0.65, 1.5)
         frame:SetScale(db.scale)
+        self:render()
     end
-    button(frame, "-", 112, -320, 24, function() buffer(-5) end)
-    button(frame, "+", 140, -320, 24, function() buffer(5) end)
-    button(frame, "Start", 174, -320, 58, function() scanner:start(); self:render() end)
-    button(frame, "Stop", 236, -320, 50, function() scanner:stop(); self:render() end)
-    button(frame, "Log", 290, -320, 44, function() self:log() end)
-    button(frame, "A-", 338, -320, 28, function() scale(-0.1) end)
-    button(frame, "A+", 370, -320, 28, function() scale(0.1) end)
+    button(market, "-", 112, -320, 24, function() buffer(-5) end)
+    button(market, "+", 140, -320, 24, function() buffer(5) end)
+    self.zoom = text(market, 235, -325, 81, "", 11, palette.muted, "RIGHT")
+    local zoomIcon = "Interface\\Common\\UI-Searchbox-Icon"
+    button(market, "-", 322, -320, 35, function() scale(-0.1) end, zoomIcon)
+    button(market, "+", 363, -320, 35, function() scale(0.1) end, zoomIcon)
     local version = C_AddOns and C_AddOns.GetAddOnMetadata or GetAddOnMetadata
     local footer = "v" .. (version and version(addonName, "Version") or "?") .. string.format("  |  %g%% AH fee", config.auctionFee * 100)
     for _, formula in ipairs(config.formulas) do
@@ -167,7 +207,33 @@ function UI.new(scanner, db, addonName)
             footer = footer .. "  |  " .. formula.level .. " " .. formula.group:lower() .. ": unverified"
         end
     end
-    text(frame, 14, -346, 380, footer, 9, palette.muted)
+    text(market, 14, -346, 380, footer, 9, palette.muted)
+    if addon.foreverForge.detect() then
+        local sniper = CreateFrame("Frame", nil, frame)
+        sniper:SetAllPoints(frame)
+        self.sniperView = addon.SniperView.new(sniper, scanner, db, {text = text, button = button}, palette)
+        local marketTab, sniperTab
+        local function selectTab(isMarket)
+            if isMarket then
+                sniper:Hide()
+                market:Show()
+            else
+                market:Hide()
+                sniper:Show()
+            end
+            frame:SetHeight(isMarket and 389 or 432)
+            marketTab:SetFDEStyle(isMarket and "selected" or "normal")
+            sniperTab:SetFDEStyle(isMarket and "normal" or "selected")
+            self:render()
+        end
+        marketTab = button(frame, "Market", 14, -365, 90, function() selectTab(true) end)
+        sniperTab = button(frame, "ForeverForge Snipe Fill", 110, -365, 180, function() selectTab(false) end)
+        marketTab:ClearAllPoints()
+        marketTab:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 14, 7)
+        sniperTab:ClearAllPoints()
+        sniperTab:SetPoint("LEFT", marketTab, "RIGHT", 6, 0)
+        selectTab(true)
+    end
     return self
 end
 
@@ -214,6 +280,10 @@ function UI:render()
     if not self.frame:IsShown() then
         return
     end
+    if self.sniperView and self.sniperView.frame:IsShown() then
+        self.sniperView:render()
+        return
+    end
     local scanner = self.scanner
     local now, clock = time(), GetTime()
     local status, active, done, count = scanner:getStatus()
@@ -221,6 +291,7 @@ function UI:render()
     if active then self.progress:Show() else self.progress:Hide() end
     self.status:SetText(active and (done .. "/" .. count .. "  |  " .. status) or status)
     self.margin:SetText("Buffer: " .. self.db.buffer .. "%")
+    self.zoom:SetText(string.format("Zoom: %d%%", math.floor(self.db.scale * 100 + 0.5)))
     for _, reagent in ipairs(config.reagents) do self:renderRow(reagent, now, clock) end
     for index, formula in ipairs(config.formulas) do
         local value, state = scanner:getThreshold(formula, now)
