@@ -1,7 +1,8 @@
 ## Interface: 16001
 ## Title: Forever DE
+## Author: Findaa
 ## Notes: Live disenchant values and auction diagnostics
-## Version: 1.0.2
+## Version: 1.0.3
 ## SavedVariablesPerCharacter: ForeverDEDB
 Config.lua
 Model.lua

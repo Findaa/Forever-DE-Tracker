@@ -24,7 +24,7 @@ function auction.results(kind, argument)
                 low = math.min(low or result.unitPrice, result.unitPrice)
             end
         end
-        full = low ~= nil or C_AuctionHouse.HasFullCommoditySearchResults(id)
+        full = C_AuctionHouse.HasFullCommoditySearchResults(id)
     else
         count = C_AuctionHouse.GetNumItemSearchResults(argument)
         for index = 1, count do
@@ -34,7 +34,7 @@ function auction.results(kind, argument)
                 low = math.min(low or unit, unit)
             end
         end
-        full = low ~= nil or C_AuctionHouse.HasFullItemSearchResults(argument)
+        full = C_AuctionHouse.HasFullItemSearchResults(argument)
     end
     return low, count, full
 end

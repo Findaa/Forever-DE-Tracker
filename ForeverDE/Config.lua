@@ -1,7 +1,6 @@
 local _, addon = ...
 
 addon.config = {
-    version = "1.0.2",
     auctionFee = 0.05,
     maxAge = 90,
     queryInterval = 3,

@@ -30,7 +30,6 @@ local function panel(parent, x, y, width, height, color)
     texture:SetPoint("TOPLEFT", x, y)
     texture:SetSize(width, height)
     texture:SetColorTexture(color[1], color[2], color[3], 1)
-    return texture
 end
 
 local function button(parent, caption, x, y, width, callback)
@@ -64,9 +63,8 @@ local function bar(parent, x, y, width)
     return control
 end
 
-function UI.new(scanner)
-    local self = setmetatable({scanner = scanner, rows = {}, values = {}}, UI)
-    local db = scanner.db
+function UI.new(scanner, db, addonName)
+    local self = setmetatable({scanner = scanner, db = db, rows = {}, values = {}}, UI)
     local frame = CreateFrame("Frame", "ForeverDEPanel", UIParent, "BackdropTemplate")
     self.frame = frame
     frame:SetSize(410, 358)
@@ -137,9 +135,12 @@ function UI.new(scanner)
     panel(frame, 208, -241, 190, 75, {0.16, 0.13, 0.09})
     text(frame, 20, -247, 175, "ARMOR", 11, {0.67, 0.76, 0.88})
     text(frame, 216, -247, 175, "WEAPONS", 11, palette.gold)
+    local groupX = { Armor = 20, Weapons = 216 }
+    local groupRows = { Armor = 0, Weapons = 0 }
     for index, formula in ipairs(config.formulas) do
-        local x = index <= 3 and 20 or 216
-        local y = -263 - ((index - 1) % 3) * 17
+        local x = groupX[formula.group]
+        local y = -263 - groupRows[formula.group] * 17
+        groupRows[formula.group] = groupRows[formula.group] + 1
         text(frame, x, y, 54, formula.level, 11, {0.73, 0.76, 0.81})
         self.values[index] = text(frame, x + 55, y, 115, "", 12, palette.green, "RIGHT")
     end
@@ -159,13 +160,21 @@ function UI.new(scanner)
     button(frame, "Log", 290, -320, 44, function() self:log() end)
     button(frame, "A-", 338, -320, 28, function() scale(-0.1) end)
     button(frame, "A+", 370, -320, 28, function() scale(0.1) end)
-    text(frame, 14, -346, 380, "v" .. config.version .. "  |  5% AH fee  |  56–60 armor: unverified", 9, palette.muted)
+    local version = C_AddOns and C_AddOns.GetAddOnMetadata or GetAddOnMetadata
+    local footer = "v" .. (version and version(addonName, "Version") or "?") .. string.format("  |  %g%% AH fee", config.auctionFee * 100)
+    for _, formula in ipairs(config.formulas) do
+        if formula.provisional then
+            footer = footer .. "  |  " .. formula.level .. " " .. formula.group:lower() .. ": unverified"
+        end
+    end
+    text(frame, 14, -346, 380, footer, 9, palette.muted)
     return self
 end
 
 function UI:log()
-    for index = #self.scanner.messages, 1, -1 do
-        print("Forever DE: " .. self.scanner.messages[index])
+    local messages = self.scanner:getMessages()
+    for index = #messages, 1, -1 do
+        print("Forever DE: " .. messages[index])
     end
 end
 
@@ -173,16 +182,14 @@ function UI:renderRow(reagent, now, clock)
     local scanner = self.scanner
     local id = reagent.id
     local row = self.rows[id]
-    local price, age = model.price(scanner.db, id, now)
-    local phase = scanner.phase[id]
-    local failed = phase == "failed" or phase == "empty"
-    local pending = scanner.pending and scanner.pending.id == id
-    local loading = scanner.active and (pending or phase == "queued" or not scanner.completed[id])
+    local state = scanner:getReagentState(id, now, clock)
+    local price, age = state.price, state.age
+    local phase, failed, loading = state.phase, state.failed, state.loading
     local icon = (C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(id)) or (GetItemIcon and GetItemIcon(id))
     row.icon:SetTexture(icon or "Interface\\Icons\\INV_Misc_QuestionMark")
     row.loading:Hide()
     row.retry:Hide()
-    row.age:SetText(age and age .. "s" or "")
+    row.age:SetText(age and ((state.partial and "~" or "") .. age .. "s") or "")
     row.age:SetTextColor(unpack(age and age > config.maxAge and palette.orange or palette.muted))
     if failed then
         row.price:SetText(price and model.money(price) or (phase == "empty" and "No buyouts" or "Failed"))
@@ -191,33 +198,35 @@ function UI:renderRow(reagent, now, clock)
         row.retry:Show()
     elseif price then
         row.price:SetText(model.money(price))
-        row.price:SetTextColor(unpack(age > config.maxAge and palette.orange or palette.price))
+        row.price:SetTextColor(unpack((age > config.maxAge or state.partial) and palette.orange or palette.price))
     else
         row.price:SetText(loading and "Loading" or "Not scanned")
         row.price:SetTextColor(unpack(palette.muted))
     end
     if loading and not failed then
         row.loading:Show()
-        row.loading:SetValue(pending and math.min(1, (clock - scanner.pending.sent) / config.queryTimeout)
+        row.loading:SetValue(state.progress
             or (0.1 + 0.15 * (1 + math.sin(clock * 5))))
     end
 end
 
 function UI:render()
-    if not self.frame:IsShown() then return end
+    if not self.frame:IsShown() then
+        return
+    end
     local scanner = self.scanner
     local now, clock = time(), GetTime()
-    local done, count = scanner:doneCount(), #config.reagents
+    local status, active, done, count = scanner:getStatus()
     self.progress:SetValue(done / count)
-    if scanner.active then self.progress:Show() else self.progress:Hide() end
-    self.status:SetText(scanner.active and (done .. "/" .. count .. "  |  " .. scanner.status) or scanner.status)
-    self.margin:SetText("Buffer: " .. scanner.db.buffer .. "%")
+    if active then self.progress:Show() else self.progress:Hide() end
+    self.status:SetText(active and (done .. "/" .. count .. "  |  " .. status) or status)
+    self.margin:SetText("Buffer: " .. self.db.buffer .. "%")
     for _, reagent in ipairs(config.reagents) do self:renderRow(reagent, now, clock) end
     for index, formula in ipairs(config.formulas) do
-        local value, state = model.threshold(formula, scanner.db, scanner.phase, now)
+        local value, state = scanner:getThreshold(formula, now)
         local caption = state == "failed" and "Retry reagent" or state == "stale" and "Stale"
-            or scanner.active and ("Loading" .. string.rep(".", math.floor(clock * 2) % 4)) or "Not scanned"
-        self.values[index]:SetText(value and model.money(value) or caption)
-        self.values[index]:SetTextColor(unpack(value and palette.green or palette.muted))
+            or active and ("Loading" .. string.rep(".", math.floor(clock * 2) % 4)) or "Not scanned"
+        self.values[index]:SetText(value and ((state == "partial" and "~" or "") .. model.money(value)) or caption)
+        self.values[index]:SetTextColor(unpack(value and (state == "partial" and palette.orange or palette.green) or palette.muted))
     end
 end

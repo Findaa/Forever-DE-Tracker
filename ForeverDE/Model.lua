@@ -30,7 +30,7 @@ end
 
 function model.threshold(formula, db, phases, now)
     local total = 0
-    local missing, stale, failed = false, false, false
+    local missing, stale, failed, partial = false, false, false, false
     for id, quantity in pairs(formula.yields) do
         local price, age = model.price(db, id, now)
         local phase = phases[id]
@@ -42,10 +42,17 @@ function model.threshold(formula, db, phases, now)
             stale = true
         else
             total = total + price * quantity
+            partial = partial or db.prices[id].partial == true
         end
     end
-    if failed then return nil, "failed" end
-    if stale then return nil, "stale" end
-    if missing then return nil, "missing" end
-    return total * (1 - config.auctionFee) * (1 - db.buffer / 100), "ready"
+    if failed then
+        return nil, "failed"
+    end
+    if stale then
+        return nil, "stale"
+    end
+    if missing then
+        return nil, "missing"
+    end
+    return total * (1 - config.auctionFee) * (1 - db.buffer / 100), partial and "partial" or "ready"
 end

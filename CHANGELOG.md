@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.3
+
+- Encapsulated scanner presentation state and simplified scan modes.
+- Removed positional formula grouping and duplicate version metadata.
+- Mark incomplete auction results and dependent estimates as provisional.
+- Consolidated CI validation and added author metadata.
+- Expanded regression coverage.
+
 ## 1.0.2
 
 - Split the monolithic addon into configuration, model, auction adapter, scanner, UI and entry point.
