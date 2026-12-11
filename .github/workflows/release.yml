@@ -94,6 +94,7 @@ jobs:
 
           mkdir -p dist/ForeverDE
 
+          cp LICENSE dist/ForeverDE/
           cp ForeverDE/ForeverDE.toc dist/ForeverDE/
 
           while IFS= read -r file; do

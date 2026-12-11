@@ -6,6 +6,7 @@ A lightweight Auction House companion for **World of Warcraft: Forever** that tu
 
 [![Latest release](https://img.shields.io/github/v/release/Findaa/Forever-DE-Tracker?label=release&color=gold)](https://github.com/Findaa/Forever-DE-Tracker/releases/latest)
 [![Validation](https://github.com/Findaa/Forever-DE-Tracker/actions/workflows/validate.yml/badge.svg?branch=develop)](https://github.com/Findaa/Forever-DE-Tracker/actions/workflows/validate.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 <p align="center">
   <img src="assets/fde1.webp" alt="Forever DE in-game dashboard showing reagent prices and maximum buyout thresholds" width="650">
@@ -125,3 +126,4 @@ Found a bug or have an idea? Open an [issue on GitHub](https://github.com/Findaa
 ---
 
 *Forever DE is an independent community addon and is not affiliated with Blizzard Entertainment.*
+
