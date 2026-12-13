@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.2.3
+## 1.2.5
 
 - Remove the permanent equipment-filter hint; show a five-second confirmation in the section header when filters change during an active Sniper session.
 
