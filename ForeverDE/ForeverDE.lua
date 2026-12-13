@@ -40,7 +40,7 @@ events:SetScript("OnEvent", function(_, event, argument)
                 if not sniper.running then scanner:tick() end
             end
             local ok, err = pcall(sniper.tick, sniper)
-            if not ok then sniper:stop("Search error: " .. tostring(err)) end
+            if not ok then sniper:recover(err) end
             ui:render()
         end)
         return
@@ -67,7 +67,7 @@ events:SetScript("OnEvent", function(_, event, argument)
         if not addon.foreverForge.busy() then
             if sniper.running and not sniper.refreshing then
                 local ok, err = pcall(sniper.receive, sniper, event, argument)
-                if not ok then sniper:stop("Result error: " .. tostring(err)) end
+                if not ok then sniper:recover(err) end
             elseif not event:find("BROWSE_RESULTS", 1, true) then
                 scanner:receive(kind, argument)
             end

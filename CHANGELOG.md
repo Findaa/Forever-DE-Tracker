@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.2.3
+
+- Remove the permanent equipment-filter hint; show a five-second confirmation in the section header when filters change during an active Sniper session.
+
+- Allow mouse-wheel up or down anywhere over the addon window while the Sniper tab is visible to submit one player-initiated purchase when an opportunity is ready; retain click purchasing.
+
+- Align Sniper limits and equipment filters with the dashboard palette; add collapsible sections and consistent square checkboxes; emphasize Start, Stop and Buy controls.
+
+- Keep Sniper sessions running when item metadata or auction results are temporarily unavailable; skip unreadable listings and retry interrupted searches.
+- Separate market profitability from available bag gold and session budget. Validate the actual auction buyout before displaying or purchasing an opportunity.
+- Add six persistent equipment-tier checkboxes in Sniper, with independent armor and weapon selection for required levels 46–50, 51–55 and 56–60.
+- Apply equipment filters immediately without ending the active session; prevent purchases from disabled tiers.
+- Show separate bag gold and session budget rejection counts.
+
+## 1.2.2
+
+- Continue sniping after unconfirmed purchase requests; reserve their costs and review them individually after the session ends.
+- Persist unresolved requests per session, match late confirmations by auction ID, and prevent repeat submissions.
+
 ## 1.2.1
 
 - Keep the active session and its remaining budget while reviewing an uncertain purchase; resume automatically after reconciliation. Add direct navigation from Sniper to purchase review.

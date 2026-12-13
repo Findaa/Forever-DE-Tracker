@@ -38,12 +38,13 @@ local function panel(parent, x, y, width, height, color)
     texture:SetColorTexture(color[1], color[2], color[3], 1)
 end
 
-local function button(parent, caption, x, y, width, callback, iconTexture, style)
+local function button(parent, caption, x, y, width, callback, iconTexture, style, height, fontSize)
     local control = CreateFrame("Button", nil, parent, "BackdropTemplate")
-    control:SetSize(width, 22)
+    control:SetSize(width, height or 22)
     control:SetPoint("TOPLEFT", x, y)
     control:SetBackdrop({bgFile = white, edgeFile = white, edgeSize = 1})
     local label = control:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    if fontSize then label:SetFont(STANDARD_TEXT_FONT, fontSize) end
     local icon
     if iconTexture then
         icon = control:CreateTexture(nil, "ARTWORK")
@@ -65,6 +66,9 @@ local function button(parent, caption, x, y, width, callback, iconTexture, style
         control:SetBackdropBorderColor(br, bg, bb, 1)
         label:SetTextColor(unpack(current.text))
         if icon then icon:SetVertexColor(unpack(current.text)) end
+    end
+    function control:SetFDECaption(value)
+        label:SetText(value)
     end
     function control:SetFDEStyle(name)
         current = buttonStyles[name]
@@ -132,21 +136,21 @@ function UI.new(scanner, db, addonName, sniper, session)
     market:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT")
     self.market = market
     self.status, self.progress = statusPanel(market, -49, 22)
-    self.marketStart = button(market, "Start", 14, -78, 70, function()
+    self.marketStart = button(market, "Start", 14, -78, 163, function()
         if not sniper.running then scanner:start() end
         self:render()
-    end, nil, "start")
-    self.marketStop = button(market, "Stop", 90, -78, 70, function()
+    end, nil, "start", 28, 12)
+    self.marketStop = button(market, "Stop", 183, -78, 163, function()
         if not sniper.running then scanner:stop() end
         self:render()
-    end, nil, "stop")
-    button(market, "Log", 354, -78, 44, function() self:log() end)
-    text(market, 14, -103, 220, "ENCHANTING MATERIALS", 10, palette.muted)
-    text(market, 256, -103, 90, "UNIT BUYOUT", 10, palette.muted, "RIGHT")
-    text(market, 350, -103, 44, "AGE", 10, palette.muted, "RIGHT")
+    end, nil, "stop", 28, 12)
+    button(market, "Log", 354, -78, 44, function() self:log() end, nil, nil, 28)
+    text(market, 14, -111, 220, "ENCHANTING MATERIALS", 10, palette.muted)
+    text(market, 256, -111, 90, "UNIT BUYOUT", 10, palette.muted, "RIGHT")
+    text(market, 350, -111, 44, "AGE", 10, palette.muted, "RIGHT")
     for index, reagent in ipairs(config.reagents) do
         local id = reagent.id
-        local y = -116 - (index - 1) * 18
+        local y = -124 - (index - 1) * 18
         local shade = (index % 2) * 0.025
         panel(market, 12, y, 386, 17, {0.12 + shade, 0.135 + shade, 0.16 + shade})
         local icon = market:CreateTexture(nil, "ARTWORK")
@@ -175,29 +179,29 @@ function UI.new(scanner, db, addonName, sniper, session)
         row.retry:Hide()
         self.rows[id] = row
     end
-    text(market, 14, -225, 375, "MAXIMUM BUYOUT  /  REQUIRED LEVEL", 10, palette.muted)
-    panel(market, 12, -241, 190, 75, {0.13, 0.18, 0.23})
-    panel(market, 208, -241, 190, 75, {0.20, 0.17, 0.12})
-    text(market, 20, -247, 175, "ARMOR", 11, {0.67, 0.76, 0.88})
-    text(market, 216, -247, 175, "WEAPONS", 11, palette.gold)
+    text(market, 14, -233, 375, "MAXIMUM BUYOUT  /  REQUIRED LEVEL", 10, palette.muted)
+    panel(market, 12, -249, 190, 75, {0.13, 0.18, 0.23})
+    panel(market, 208, -249, 190, 75, {0.20, 0.17, 0.12})
+    text(market, 20, -255, 175, "ARMOR", 11, {0.67, 0.76, 0.88})
+    text(market, 216, -255, 175, "WEAPONS", 11, palette.gold)
     local groupX = { Armor = 20, Weapons = 216 }
     local groupRows = { Armor = 0, Weapons = 0 }
     for index, formula in ipairs(config.formulas) do
         local x = groupX[formula.group]
-        local y = -263 - groupRows[formula.group] * 17
+        local y = -271 - groupRows[formula.group] * 17
         groupRows[formula.group] = groupRows[formula.group] + 1
         text(market, x, y, 54, formula.level, 11, {0.73, 0.76, 0.81})
         self.values[index] = text(market, x + 55, y, 115, "", 12, palette.green, "RIGHT")
     end
-    text(market, 14, -325, 45, "Buffer:", 11, {0.86, 0.87, 0.9})
+    text(market, 14, -333, 45, "Buffer:", 11, {0.86, 0.87, 0.9})
     local input = CreateFrame("EditBox", nil, market, "InputBoxTemplate")
     input:SetSize(38, 22)
-    input:SetPoint("TOPLEFT", 63, -320)
+    input:SetPoint("TOPLEFT", 63, -328)
     input:SetAutoFocus(false)
     input:SetJustifyH("CENTER")
     input:SetText(tostring(db.buffer))
     self.margin = input
-    text(market, 104, -325, 14, "%", 11, palette.muted)
+    text(market, 104, -333, 14, "%", 11, palette.muted)
     local function setBuffer(value)
         local valid = model.parseBuffer(value)
         if valid ~= nil and valid ~= db.buffer then
@@ -224,12 +228,12 @@ function UI.new(scanner, db, addonName, sniper, session)
         frame:SetScale(db.scale)
         self:render()
     end
-    button(market, "-", 122, -320, 24, function() buffer(-5) end)
-    button(market, "+", 150, -320, 24, function() buffer(5) end)
-    self.zoom = text(market, 235, -325, 81, "", 11, palette.muted, "RIGHT")
+    button(market, "-", 122, -328, 24, function() buffer(-5) end)
+    button(market, "+", 150, -328, 24, function() buffer(5) end)
+    self.zoom = text(market, 235, -333, 81, "", 11, palette.muted, "RIGHT")
     local zoomIcon = "Interface\\Common\\UI-Searchbox-Icon"
-    button(market, "-", 322, -320, 35, function() scale(-0.1) end, zoomIcon)
-    button(market, "+", 363, -320, 35, function() scale(0.1) end, zoomIcon)
+    button(market, "-", 322, -328, 35, function() scale(-0.1) end, zoomIcon)
+    button(market, "+", 363, -328, 35, function() scale(0.1) end, zoomIcon)
     local version = C_AddOns and C_AddOns.GetAddOnMetadata or GetAddOnMetadata
     local footer = "v" .. (version and version(addonName, "Version") or "?") .. string.format("  |  %g%% AH fee", config.auctionFee * 100)
     for _, formula in ipairs(config.formulas) do
@@ -237,8 +241,8 @@ function UI.new(scanner, db, addonName, sniper, session)
             footer = footer .. "  |  " .. formula.level .. " " .. formula.group:lower() .. ": unverified"
         end
     end
-    text(market, 14, -346, 380, footer, 9, palette.muted)
-    local widgets = {text = text, button = button, statusPanel = statusPanel}
+    text(market, 14, -354, 380, footer, 9, palette.muted)
+    local widgets = {text = text, button = button, statusPanel = statusPanel, panel = panel}
     local tabs = {}
     local function page(offset)
         local view = CreateFrame("Frame", nil, frame)
@@ -247,12 +251,18 @@ function UI.new(scanner, db, addonName, sniper, session)
         return view
     end
     self.nativeView = addon.SniperView.new(page(79), sniper, session, widgets, palette)
+    frame:EnableMouseWheel(true)
+    frame:SetScript("OnMouseWheel", self.nativeView.onMouseWheel)
     self.sessionView = addon.SessionView.new(page(79), session, sniper, widgets, palette)
     local pages = {
-        {name = "Market", frame = market, height = 395},
-        {name = "Sniper", frame = self.nativeView.frame, height = 479},
-        {name = "Session", frame = self.sessionView.frame, height = 496},
+        {name = "Market", frame = market, height = 403},
+        {name = "Sniper", frame = self.nativeView.frame, height = self.nativeView.height},
+        {name = "Session", frame = self.sessionView.frame, height = 520},
     }
+    self.nativeView.onResize = function(height)
+        pages[2].height = height
+        if self.nativeView.frame:IsShown() then frame:SetHeight(height) end
+    end
     if addon.foreverForge.detect() then
         local export = page(30)
         self.exportView = addon.ExportView.new(export, scanner, db, widgets, palette, sniper)
@@ -271,7 +281,10 @@ function UI.new(scanner, db, addonName, sniper, session)
         local selected = index
         tabs[index] = button(frame, entry.name, 14 + (index - 1) * 97, -48, 91, function() selectTab(selected) end)
     end
-    self.nativeView.openSession = function() selectTab(3) end
+    self.nativeView.openSession = function()
+        self.sessionView.index, self.sessionView.page = 1, 1
+        selectTab(3)
+    end
     selectTab(1)
     return self
 end

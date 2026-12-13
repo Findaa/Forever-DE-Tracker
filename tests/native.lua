@@ -65,7 +65,10 @@ local function testBrowseFallbackAndRefresh()
     sniper:tick()
     assert(refreshed == 1)
     sniper:receive("ITEM_SEARCH_RESULTS_UPDATED", key)
-    assert(sniper.candidate and bids == 1)
+    assert(not sniper.candidate and bids == 1)
+    row.auctionID = 99
+    assert(sniper:entry(key, row))
+    row.auctionID = 1
     sniper:stop()
     GetItemInfo = originalGet
     C_Item = nil
@@ -140,7 +143,8 @@ local function testAutomaticSessionAndRefresh()
     native:stop()
     assert(pendingSession.ended and not history:merge(2))
     native:start()
-    assert(not native.running)
+    assert(native.running)
+    native:stop()
     native:confirm(777)
     assert(pendingSession.spent == 10000 and pendingSession.revenue == 20000)
     assert(history:merge(2) and history:current().spent == 10000 and #history:current().purchases == 1)
@@ -204,8 +208,8 @@ end
 testFastGroupedEquipment()
 print("PASS: grouped equipment, missing link fallback, refresh throttle, manual purchase, experimental armor and stackable rejection")
 
-local function testReviewResumesSession()
-    local db = addon.model.initialize({sessionBudget = 25, refreshMinutes = 3, buffer = 12})
+local function testDeferredReview()
+    local db = addon.model.initialize({sessionBudget = 25})
     for _, reagent in ipairs(addon.config.reagents) do db.prices[reagent.id] = {price = 10000, at = time()} end
     local market = addon.Scanner.new(db)
     market:setAuctionOpen(true)
@@ -213,37 +217,267 @@ local function testReviewResumesSession()
     local native = addon.Sniper.new(market, history)
     native:start()
     local active = history:current()
-    local refreshAt = native.refreshAt
+    local first = {id = 810, cost = 10000, revenue = 20000, requestedAt = time()}
+    local second = {id = 811, cost = 20000, revenue = 30000, requestedAt = time()}
+    assert(history:reserve(first) and history:reserve(second))
+    assert(not history:reserve(first) and history:remaining() == 220000)
+    assert(not history:review(active, first, true))
     local queries = 0
     C_AuctionHouse.SendBrowseQuery = function() queries = queries + 1 end
-    local pending = {id = 810, name = "Test", cost = 10000, revenue = 20000, requestedAt = time()}
-    assert(history:reserve(pending))
-    assert(history:remaining() == 0 and history:available() == 240000)
-    assert(not native:review(pending, true))
-    local busy = addon.foreverForge.busy
-    addon.foreverForge.busy = function() return true end
-    native:tick()
-    assert(native.running and not active.ended and queries == 0)
-    addon.foreverForge.busy = busy
-    clock = clock + 31
-    native:tick()
-    assert(queries == 0 and native.running and history:current() == active)
-    assert(native:review(pending, true) and not native:review(pending, true))
-    assert(active.spent == 10000 and history:available() == 240000)
-    assert(native.running and not active.ended and native.refreshAt == refreshAt)
-    assert(db.sessionBudget == 25 and db.refreshMinutes == 3 and db.buffer == 12)
-    local second = {id = 811, cost = 20000, revenue = 30000, requestedAt = time() - 31}
-    assert(history:reserve(second) and history:available() == 220000)
-    assert(native:review(second, false))
-    assert(active.spent == 10000 and history:available() == 240000)
     clock = clock + 1
     native:tick()
     assert(queries == 1 and native.running and history:current() == active)
-    local third = {id = 812, cost = 10000, revenue = 20000, requestedAt = time() - 31}
-    assert(history:reserve(third))
     native:stop()
-    assert(native:review(third, false) and not native.running and active.ended)
+    assert(active.ended and #active.pending == 2)
+    native:start()
+    assert(native.running and history:current() ~= active)
+    native:confirm(811)
+    native:confirm(811)
+    assert(active.spent == 20000 and #active.pending == 1 and history:current().spent == 0)
+    assert(history:review(active, first, false) and not history:review(active, first, true))
+    assert(#active.pending == 0 and active.spent == 20000)
+    local migrated = addon.Session.new({nativeSessions = {active}, nativePending = first})
+    assert(#migrated:current().pending == 1 and not migrated.db.nativePending)
+    assert(migrated:review(active, first, true) and active.spent == 30000)
 end
 
-testReviewResumesSession()
-print("PASS: review preserves session, settings and budget; automatic resume and explicit stop")
+testDeferredReview()
+print("PASS: deferred review, reserved budget, continued scanning, cross-session confirmations and migration")
+
+local function testTierFiltersAndLowGold()
+    local db = addon.model.initialize({sessionBudget = 50})
+    for _, reagent in ipairs(addon.config.reagents) do db.prices[reagent.id] = {price = 10000, at = time()} end
+    local market = addon.Scanner.new(db)
+    market:setAuctionOpen(true)
+    local history = addon.Session.new(db)
+    local native = addon.Sniper.new(market, history)
+    local gold = 12000
+    GetMoney = function() return gold end
+    GetItemInfo = function(link)
+        if link == "item:unknown" or link == 999 then error("Unknown item status") end
+        if link == "item:bad" then return "Bad", nil, 2, 55, "unknown" end
+        return "Test Sword", "item:123", 2, 55, 53, "Weapon", "Sword", 1, "INVTYPE_WEAPON", 1, 0, 2
+    end
+    local unknownKey = {itemID = 999}
+    C_AuctionHouse.GetItemKeySampleLink = function(k)
+        if k.itemID == 999 then error("Unknown item status") end
+        return "item:123"
+    end
+    C_AuctionHouse.GetBrowseResults = function()
+        return {
+            false,
+            {itemKey = {itemID = "invalid"}, minPrice = 1},
+            {itemKey = unknownKey, minPrice = 10000},
+            {itemKey = key, minPrice = 13000},
+        }
+    end
+    C_AuctionHouse.HasFullBrowseResults = function() return true end
+    C_AuctionHouse.SendBrowseQuery = function() end
+    C_AuctionHouse.HasSearchResults = function() return false end
+    C_AuctionHouse.SendSearchQuery = function() end
+    C_AuctionHouse.GetNumItemSearchResults = function() return 5 end
+    C_AuctionHouse.GetItemSearchResultInfo = function(k, i)
+        if k.itemID == 999 or i == 1 then error("Unknown item status") end
+        if i == 2 then return {auctionID = 401, buyoutAmount = 10000, itemLink = "item:unknown"} end
+        if i == 3 then return {auctionID = 402, buyoutAmount = 10000, itemLink = "item:bad"} end
+        if i == 4 then return {auctionID = 403, buyoutAmount = 13000, itemLink = "item:123"} end
+        return {auctionID = 404, buyoutAmount = 10000, itemLink = "item:123"}
+    end
+    for _, formula in ipairs(addon.config.formulas) do
+        assert(native:tierEnabled(formula.group, formula.level))
+    end
+    native:start()
+    local active = history:current()
+    local limits = native:limits()
+    assert(limits["Weapons51–55"].cap > gold)
+    native:tick()
+    native:receive("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    assert(#native.keys == 2 and native.keys[1] == unknownKey and native.keys[2] == key)
+    clock = clock + 1
+    native:tick()
+    native:receive("ITEM_SEARCH_RESULTS_UPDATED", unknownKey)
+    assert(not native.candidate and native.running)
+    clock = clock + 1
+    native:tick()
+    native:receive("ITEM_SEARCH_RESULTS_UPDATED", key)
+    assert(native.running and not active.ended and history:current() == active)
+    assert(native.candidate and native.candidate.id == 404 and native.candidate.cost < gold)
+    assert(native.diagnostics:find("1 bag gold", 1, true) and native.diagnostics:find("3 metadata", 1, true))
+    gold = 9000
+    native:buy()
+    assert(not native.candidate and #active.pending == 0)
+    gold = 12000
+    local entry = native:entry(key, {auctionID = 405, buyoutAmount = 10000, itemLink = "item:123"})
+    assert(entry)
+    native.candidate = entry
+    assert(native:setTier("Weapons", "51–55", false))
+    assert(not native.candidate and native.running and history:current() == active)
+    local disabled, reason = native:entry(key, {auctionID = 405, buyoutAmount = 10000, itemLink = "item:123"})
+    assert(not disabled and reason == "tier")
+    assert(not addon.model.initialize(db).sniperTiers["Weapons51–55"])
+    for _, formula in ipairs(addon.config.formulas) do native:setTier(formula.group, formula.level, false) end
+    clock = clock + 1
+    native:tick()
+    assert(native.running and history:current() == active and not native.request)
+    native:setTier("Weapons", "51–55", true)
+    assert(native:entry(key, {auctionID = 405, buyoutAmount = 10000, itemLink = "item:123"}))
+    local enabledLimits = native:limits()
+    for _, formula in ipairs(addon.config.formulas) do
+        local id = formula.group .. formula.level
+        assert((enabledLimits[id] ~= nil) == (id == "Weapons51–55"))
+    end
+    native.keys, native.index = {key}, 1
+    C_AuctionHouse.HasSearchResults = function() error("Unknown item status") end
+    clock = clock + 1
+    local ok, err = pcall(native.tick, native)
+    assert(not ok)
+    native:recover(err)
+    assert(native.running and not active.ended and native.nextAt == clock + addon.config.timeoutBackoff)
+    assert(native.diagnostics:find("Unknown item status", 1, true) and not native.request)
+    C_AuctionHouse.HasSearchResults = function() return false end
+    clock = native.nextAt
+    native:tick()
+    assert(native.running and native.request and native.request.kind == "browse")
+    native:stop()
+    for _, formula in ipairs(addon.config.formulas) do native:setTier(formula.group, formula.level, false) end
+    native:start()
+    assert(not native.running and #db.nativeSessions == 1)
+    GetMoney = function() return 1000000 end
+end
+
+testTierFiltersAndLowGold()
+print("PASS: unknown item status, malformed metadata, low bag gold with higher threshold, six persistent tier filters and session recovery")
+
+local function testTierCheckboxes()
+    assert(loadfile(root .. "SniperView.lua"))("ForeverDE", addon)
+    local previousCreateFrame = CreateFrame
+    local checks = {}
+    local function noop() end
+    local function control()
+        return setmetatable({
+            children = {},
+            GetChildren = function(self) return (table.unpack or unpack)(self.children) end,
+            IsVisible = function(self) return self.visible ~= false end,
+            SetScript = function(self, event, callback) self[event] = callback end,
+            CreateFontString = function() return control() end,
+            GetHighlightTexture = function() return control() end,
+            SetCheckedTexture = function(self, texture) self.checkedTexture = texture end,
+            SetSize = function(self, width, height) self.width, self.height = width, height end,
+            SetShown = function(self, shown) self.shown = shown end,
+            SetFDECaption = function(self, caption) self.caption = caption end,
+            SetChecked = function(self, checked) self.checked = checked end,
+            GetChecked = function(self) return self.checked end,
+            SetText = function(self, text) self.text = text end,
+            GetText = function(self) return self.text end,
+            SetEnabled = function(self, enabled) self.enabled = enabled end,
+            IsEnabled = function(self) return self.enabled end,
+        }, {__index = function() return noop end})
+    end
+    CreateFrame = function(kind, _, parent)
+        local frame = control()
+        if parent then parent.children[#parent.children + 1] = frame end
+        if kind == "CheckButton" then checks[#checks + 1] = frame end
+        return frame
+    end
+    local widgets = {
+        text = control,
+        button = function(parent, _, _, _, width, callback, _, _, height)
+            local frame = CreateFrame("Button", nil, parent)
+            frame:SetScript("OnClick", callback)
+            frame:SetSize(width, height or 22)
+            return frame
+        end,
+        panel = noop,
+        statusPanel = function() return control(), control() end,
+    }
+    local db = addon.model.initialize({})
+    local market = addon.Scanner.new(db)
+    local session = addon.Session.new(db)
+    local native = addon.Sniper.new(market, session)
+    local view = addon.SniperView.new(control(), native, session, widgets, {green = {1, 1, 1}, muted = {1, 1, 1}})
+    local expandedHeight = view.height
+    view.filters.header.OnClick()
+    assert(not view.filters.body.shown and view.height == expandedHeight - 78)
+    view.limits.header.OnClick()
+    assert(not view.limits.body.shown and view.height == expandedHeight - 149)
+    view.filters.header.OnClick()
+    view.limits.header.OnClick()
+    assert(view.height == expandedHeight)
+    assert(#checks == 6)
+    for _, check in ipairs(checks) do
+        assert(check.checked and check.checkedTexture and check.width == 22 and check.height == 22)
+    end
+    assert(view.start.width == view.stop.width and view.start.height > view.refresh.height)
+    assert(view.buy.height > view.skip.height)
+    for index, check in ipairs(checks) do
+        check.checked = false
+        check.OnClick(check)
+        local formula = addon.config.formulas[index]
+        assert(not native:tierEnabled(formula.group, formula.level))
+    end
+    assert(view.status.text == "Select at least one equipment tier")
+    checks[5].checked = true
+    checks[5].OnClick(checks[5])
+    assert(native:tierEnabled("Weapons", "51–55"))
+    assert(not native:tierEnabled("Armor", "51–55"))
+    assert(addon.model.initialize(db).sniperTiers["Weapons51–55"])
+    assert(not view.filters.header.caption:find("Changes applied", 1, true))
+    native.running = true
+    checks[1].checked = true
+    checks[1].OnClick(checks[1])
+    assert(view.filters.header.caption:find("Changes applied", 1, true))
+    clock = clock + 4
+    view:render()
+    assert(view.filters.header.caption:find("Changes applied", 1, true))
+    checks[1].checked = false
+    checks[1].OnClick(checks[1])
+    clock = clock + 4
+    view:render()
+    assert(view.filters.header.caption:find("Changes applied", 1, true))
+    clock = clock + 1
+    view:render()
+    assert(not view.filters.header.caption:find("Changes applied", 1, true))
+    native.running = false
+    view:render()
+    local purchases = 0
+    native.buy = function(self)
+        purchases = purchases + 1
+        self.candidate = nil
+    end
+    view.buy:SetEnabled(true)
+    native.candidate = {}
+    view.buy.OnMouseWheel(view.buy, 1)
+    assert(purchases == 1)
+    view.buy.OnMouseWheel(view.buy, -1)
+    assert(purchases == 1)
+    native.candidate = {}
+    view.buy.OnMouseWheel(view.buy, -1)
+    assert(purchases == 2)
+    native.candidate = {}
+    view.buy.OnClick(view.buy)
+    assert(purchases == 3)
+    native.candidate = {}
+    view.buy:SetEnabled(false)
+    view.buy.OnMouseWheel(view.buy, 1)
+    assert(purchases == 3)
+    view.buy:SetEnabled(true)
+    view.buy.OnMouseWheel(view.buy, 0)
+    assert(purchases == 3)
+    native.candidate = {}
+    view.frame.OnMouseWheel(view.frame, 1)
+    assert(purchases == 4)
+    native.candidate = {}
+    view.refresh.OnMouseWheel(view.refresh, -1)
+    assert(purchases == 5)
+    native.candidate = {}
+    checks[1].OnMouseWheel(checks[1], 1)
+    assert(purchases == 6)
+    native.candidate = {}
+    view.frame.visible = false
+    view.frame.OnMouseWheel(view.frame, 1)
+    assert(purchases == 6)
+    CreateFrame = previousCreateFrame
+end
+
+testTierCheckboxes()
+print("PASS: six Sniper checkbox controls, correct tier mapping and saved selection")
