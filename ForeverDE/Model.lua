@@ -22,6 +22,11 @@ function model.initialize(saved)
     db.scale = model.clamp(tonumber(db.scale) or 1, 0.65, 1.5)
     db.sessionBudget = math.floor(model.clamp(tonumber(db.sessionBudget) or 50, 1, 10000))
     db.refreshMinutes = math.floor(model.clamp(tonumber(db.refreshMinutes) or 2, 1, 30))
+    db.sniperTiers = type(db.sniperTiers) == "table" and db.sniperTiers or {}
+    for _, formula in ipairs(config.formulas) do
+        local key = formula.group .. formula.level
+        db.sniperTiers[key] = db.sniperTiers[key] ~= false
+    end
     return db
 end
 

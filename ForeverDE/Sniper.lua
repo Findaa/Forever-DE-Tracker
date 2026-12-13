@@ -4,12 +4,27 @@ Sniper.__index = Sniper
 addon.Sniper = Sniper
 local model, config = addon.model, addon.config
 
+local function validKey(key)
+    if type(key) ~= "table" or type(key.itemID) ~= "number" or key.itemID <= 0 then return false end
+    for _, field in ipairs({"itemLevel", "itemSuffix", "battlePetSpeciesID"}) do
+        if key[field] ~= nil and type(key[field]) ~= "number" then return false end
+    end
+    return true
+end
+
+local function sampleLink(key)
+    local get = C_AuctionHouse.GetItemKeySampleLink
+    if type(get) ~= "function" then return nil end
+    local ok, link = pcall(get, key)
+    if ok and type(link) == "string" and link ~= "" then return link end
+end
+
 local function keyIdentity(key)
     return table.concat({key.itemID or 0, key.itemLevel or 0, key.itemSuffix or 0, key.battlePetSpeciesID or 0}, ":")
 end
 
 local function sameKey(a, b)
-    if type(a) ~= "table" or type(b) ~= "table" then return false end
+    if not validKey(a) or not validKey(b) then return false end
     for _, field in ipairs({"itemID", "itemLevel", "itemSuffix", "battlePetSpeciesID"}) do
         if (a[field] or 0) ~= (b[field] or 0) then return false end
     end
@@ -30,8 +45,45 @@ function Sniper:stop(message)
     self.status = message or "Stopped"
 end
 
+function Sniper:tierEnabled(group, band)
+    return self.scanner.db.sniperTiers[group .. band] ~= false
+end
+
+function Sniper:hasEnabledTier()
+    for _, formula in ipairs(config.formulas) do
+        if self:tierEnabled(formula.group, formula.level) then return true end
+    end
+    return false
+end
+
+function Sniper:setTier(group, band, enabled)
+    for _, formula in ipairs(config.formulas) do
+        if formula.group == group and formula.level == band then
+            self.scanner.db.sniperTiers[group .. band] = enabled == true
+            self.candidate, self.keys, self.index, self.moreBrowse = nil, {}, 1, false
+            self.seenKeys = {}
+            self.status = self:hasEnabledTier() and "Equipment filters updated" or "Select at least one equipment tier"
+            return true
+        end
+    end
+    return false
+end
+
+function Sniper:recover(message)
+    if self.refreshing then self.scanner:stop() end
+    self.refreshing, self.request, self.candidate = false, nil, nil
+    self.moreBrowse = false
+    self.nextAt = GetTime() + config.timeoutBackoff
+    if self.refreshAt and self.refreshAt <= GetTime() then
+        self.refreshAt = self.nextAt
+    end
+    self.status = "Search interrupted — retrying"
+    self.diagnostics = tostring(message)
+end
+
 function Sniper:start()
     if self.running then return end
+    if not self:hasEnabledTier() then self.status = "Select at least one equipment tier"; return end
     if not self.scanner.opened then self.status = "Open the Auction House"; return end
     if addon.foreverForge.busy() then self.status = "Stop ForeverForge first"; return end
     if select(2, self.scanner:getStatus()) then self.status = "Stop Market scanning first"; return end
@@ -57,7 +109,7 @@ function Sniper:limits()
     local limits, highest = {}, 0
     for _, formula in ipairs(config.formulas) do
         local cap, state = self.scanner:getThreshold(formula, time())
-        if cap and state == "ready" then
+        if self:tierEnabled(formula.group, formula.level) and cap and state == "ready" then
             limits[formula.group .. formula.level] = {
                 cap = math.floor(cap),
                 revenue = math.floor(cap / (1 - self.scanner.db.buffer / 100)),
@@ -74,8 +126,8 @@ function Sniper:valuation(link, limits)
     local item = self.metadata[link]
     if not item then
         local get = C_Item and C_Item.GetItemInfo or GetItemInfo
-        local name, _, quality, _, level, _, _, stack, equip, _, _, class = get(link)
-        if not name or not quality or not level or not class or not stack then
+        local ok, name, _, quality, _, level, _, _, stack, equip, _, _, class = pcall(get, link)
+        if not ok or type(name) ~= "string" or type(quality) ~= "number" or type(level) ~= "number" or type(class) ~= "number" or type(stack) ~= "number" or type(equip) ~= "string" then
             if type(link) == "number" and C_Item and C_Item.RequestLoadItemDataByID then
                 pcall(C_Item.RequestLoadItemDataByID, link)
             end
@@ -91,6 +143,7 @@ function Sniper:valuation(link, limits)
         item = {name = name, level = level, group = group, band = band}
         self.metadata[link] = item
     end
+    if not self:tierEnabled(item.group, item.band) then return nil, "tier" end
     limits = limits or self:limits()
     local limit = limits[item.group .. item.band]
     if not limit then return nil, "prices" end
@@ -98,22 +151,22 @@ function Sniper:valuation(link, limits)
 end
 
 function Sniper:entry(key, row, limits)
-    if not row or not row.auctionID or type(row.buyoutAmount) ~= "number" or row.buyoutAmount <= 0 then return nil, "listing" end
+    if not validKey(key) or type(row) ~= "table" or type(row.auctionID) ~= "number" or row.auctionID <= 0 or type(row.buyoutAmount) ~= "number" or row.buyoutAmount <= 0 or row.buyoutAmount ~= row.buyoutAmount then return nil, "listing" end
+    if self.session:hasAuction(row.auctionID) then return nil, "listing" end
     if row.containsOwnerItem or row.containsAccountItem then return nil, "owned" end
     if row.itemKey and not sameKey(key, row.itemKey) then return nil, "type" end
-    local link = row.itemLink
-    if not link and C_AuctionHouse.GetItemKeySampleLink then
-        link = C_AuctionHouse.GetItemKeySampleLink(key)
-    end
+    local link = type(row.itemLink) == "string" and row.itemLink ~= "" and row.itemLink or sampleLink(key)
+    if not link then return nil, "metadata" end
     local limit, item = self:valuation(link, limits)
     if not limit then return nil, item end
     if row.buyoutAmount > limit.cap then return nil, "price" end
-    if row.buyoutAmount > self.session:remaining() or row.buyoutAmount > GetMoney() then return nil, "budget" end
+    if row.buyoutAmount > self.session:remaining() then return nil, "budget" end
+    if row.buyoutAmount > GetMoney() then return nil, "gold" end
     return {id = row.auctionID, key = key, link = link, name = item.name, level = item.level, group = item.group, cost = row.buyoutAmount, revenue = limit.revenue, seen = GetTime()}
 end
 
 function Sniper:refresh()
-    if not self.running or self.refreshing or self.request or self.candidate or self.session.db.nativePending then return end
+    if not self.running or self.refreshing or self.request or self.candidate then return end
     self:tick()
 end
 
@@ -123,15 +176,15 @@ function Sniper:tick()
         self:stop("AH closed")
         return
     end
-    if self.session.db.nativePending then
-        self.status = "Session paused — awaiting purchase confirmation"
-        return
-    end
     if addon.foreverForge.busy() or (not self.refreshing and select(2, self.scanner:getStatus())) then
         self:stop("Another scanner active")
         return
     end
-    if self.session:remaining() <= 0 then self:stop("Budget exhausted"); return end
+    if self.session:remaining() <= 0 then
+        local pending = #self.session:current().pending
+        self:stop(pending > 0 and "Budget reserved — review purchases in Session" or "Budget exhausted")
+        return
+    end
     local now = GetTime()
     if self.refreshing then
         local status, active, done, count = self.scanner:getStatus()
@@ -154,8 +207,14 @@ function Sniper:tick()
         return
     end
     if self.candidate then
-        if now - self.candidate.seen <= 15 then return end
-        self.candidate = nil
+        if self.candidate.cost > self.session:remaining() or self.candidate.cost > GetMoney() then
+            self.candidate = nil
+            self.status = "Listing no longer affordable — searching again"
+        elseif now - self.candidate.seen <= 15 then
+            return
+        else
+            self.candidate = nil
+        end
     end
     if self.request then
         if now - self.request.at > config.queryTimeout then
@@ -166,6 +225,10 @@ function Sniper:tick()
         return
     end
     if now < self.nextAt or not addon.auction.ready() then return end
+    if not self:hasEnabledTier() then
+        self.status = "Select at least one equipment tier"
+        return
+    end
     local _, highest = self:limits()
     if highest <= 0 then
         self.status = "No usable prices — waiting for next refresh"
@@ -210,13 +273,15 @@ function Sniper:receive(event, arg)
     local limits, highest = self:limits()
     if request.kind == "browse" and event:find("BROWSE_RESULTS", 1, true) then
         local rows = ah.GetBrowseResults() or {}
+        if type(rows) ~= "table" then rows = {} end
         local unknown, rejected = 0, 0
         local ranked = {}
         self.seenKeys = self.seenKeys or {}
+        local funds = math.min(self.session:remaining(), GetMoney())
         for _, row in ipairs(rows) do
-            local key = row.itemKey
-            if key and type(row.minPrice) == "number" and row.minPrice > 0 and row.minPrice <= highest and row.minPrice <= self.session:remaining() and row.minPrice <= GetMoney() then
-                local link = ah.GetItemKeySampleLink and ah.GetItemKeySampleLink(key)
+            local key = type(row) == "table" and row.itemKey
+            if validKey(key) and type(row.minPrice) == "number" and row.minPrice > 0 and row.minPrice <= highest then
+                local link = sampleLink(key)
                 local limit, reason = self:valuation(link or key.itemID, limits)
                 local eligible = limit and row.minPrice <= limit.cap
                 if not limit and reason == "metadata" then
@@ -226,7 +291,7 @@ function Sniper:receive(event, arg)
                 local identity = keyIdentity(key)
                 if eligible and not self.seenKeys[identity] then
                     self.seenKeys[identity] = true
-                    ranked[#ranked + 1] = {key = key, score = limit and limit.revenue - row.minPrice or -row.minPrice}
+                    ranked[#ranked + 1] = {key = key, affordable = row.minPrice <= funds, score = limit and limit.revenue - row.minPrice or -row.minPrice}
                 elseif not eligible then
                     rejected = rejected + 1
                 end
@@ -234,7 +299,10 @@ function Sniper:receive(event, arg)
                 rejected = rejected + 1
             end
         end
-        table.sort(ranked, function(a, b) return a.score > b.score end)
+        table.sort(ranked, function(a, b)
+            if a.affordable ~= b.affordable then return a.affordable end
+            return a.score > b.score
+        end)
         for _, item in ipairs(ranked) do self.keys[#self.keys + 1] = item.key end
         self.browsePages = (self.browsePages or 0) + 1
         self.moreBrowse = self.browsePages < 10 and type(ah.HasFullBrowseResults) == "function" and type(ah.RequestMoreBrowseResults) == "function" and not ah.HasFullBrowseResults()
@@ -244,7 +312,13 @@ function Sniper:receive(event, arg)
         local best, counts = nil, {}
         local total = ah.GetNumItemSearchResults(arg) or 0
         for i = 1, total do
-            local entry, reason = self:entry(arg, ah.GetItemSearchResultInfo(arg, i), limits)
+            local ok, row = pcall(ah.GetItemSearchResultInfo, arg, i)
+            local entry, reason
+            if ok then
+                entry, reason = self:entry(arg, row, limits)
+            else
+                reason = "metadata"
+            end
             if entry then
                 counts.eligible = (counts.eligible or 0) + 1
                 if not best or entry.revenue - entry.cost > best.revenue - best.cost then best = entry end
@@ -254,7 +328,7 @@ function Sniper:receive(event, arg)
         end
         self.candidate = best
         self.status = best and "Opportunity ready — confirm purchase" or string.format("Checked %d listings — none eligible", total)
-        self.diagnostics = string.format("%d eligible | %d over cap | %d budget | %d no prices\n%d metadata | %d level/rarity/type | %d owned | %d invalid", counts.eligible or 0, counts.price or 0, counts.budget or 0, counts.prices or 0, counts.metadata or 0, (counts.level or 0) + (counts.rarity or 0) + (counts.type or 0), counts.owned or 0, counts.listing or 0)
+        self.diagnostics = string.format("%d eligible | %d over cap | %d bag gold | %d budget\n%d metadata | %d filtered | %d no prices | %d invalid/owned", counts.eligible or 0, counts.price or 0, counts.gold or 0, counts.budget or 0, counts.metadata or 0, (counts.level or 0) + (counts.rarity or 0) + (counts.type or 0) + (counts.tier or 0), counts.prices or 0, (counts.listing or 0) + (counts.owned or 0))
     else
         return
     end
@@ -269,22 +343,23 @@ end
 
 function Sniper:buy()
     local target = self.candidate
-    if not self.running or self.refreshing or GetTime() >= self.refreshAt or not target or not self.scanner.opened or addon.foreverForge.busy() or select(2, self.scanner:getStatus()) or self.session.db.nativePending then return end
+    if not self.running or self.refreshing or GetTime() >= self.refreshAt or not target or not self.scanner.opened or addon.foreverForge.busy() or select(2, self.scanner:getStatus()) then return end
     if GetTime() - target.seen > 15 then self:skip(); return end
     if not addon.auction.ready() then self.status = "AH throttled — try again"; return end
     local fresh
     self.metadata[target.link] = nil
     local limits = self:limits()
-    for i = 1, C_AuctionHouse.GetNumItemSearchResults(target.key) do
-        local row = C_AuctionHouse.GetItemSearchResultInfo(target.key, i)
-        if row and row.auctionID == target.id then fresh = self:entry(target.key, row, limits); break end
+    for i = 1, C_AuctionHouse.GetNumItemSearchResults(target.key) or 0 do
+        local ok, row = pcall(C_AuctionHouse.GetItemSearchResultInfo, target.key, i)
+        if ok and type(row) == "table" and row.auctionID == target.id then fresh = self:entry(target.key, row, limits); break end
     end
     if not fresh or fresh.cost ~= target.cost or fresh.link ~= target.link or fresh.revenue ~= target.revenue then self:skip(); self.status = "Listing changed or no longer profitable"; return end
     fresh.requestedAt = time()
     if not self.session:reserve(fresh) then return end
     self.candidate = nil
     local ok, err = pcall(C_AuctionHouse.PlaceBid, fresh.id, fresh.cost)
-    self.status = ok and "Waiting for server confirmation" or "Purchase uncertain: " .. tostring(err)
+    self.nextAt = math.max(self.nextAt, GetTime() + config.sniperQueryInterval)
+    self.status = ok and "Purchase submitted — continuing search" or "Purchase uncertain — review after session"
 end
 
 function Sniper:confirm(id)
@@ -294,16 +369,3 @@ function Sniper:confirm(id)
     end
 end
 
-function Sniper:review(pending, purchased)
-    if not pending or self.session.db.nativePending ~= pending or self.session:pendingReviewWait() ~= 0 then
-        return false
-    end
-    if purchased then
-        if not self.session:confirm(pending.id) then return false end
-    else
-        self.session.db.nativePending = nil
-    end
-    self.nextAt = math.max(self.nextAt, GetTime() + config.sniperQueryInterval)
-    self.status = self.running and "Purchase reviewed — resuming session" or "Purchase reviewed — session ended"
-    return true
-end

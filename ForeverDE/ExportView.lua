@@ -41,8 +41,8 @@ function View.new(parent, scanner, db, widgets, palette, nativeSniper)
     self.status:SetHeight(35)
     self.status:SetWordWrap(true)
     button(parent, "Create / update targets", 14, -294, 180, function()
-        if nativeSniper and (nativeSniper.running or db.nativePending) then
-            self.status:SetText("Stop native Sniper and resolve pending purchases first")
+        if nativeSniper and nativeSniper.running then
+            self.status:SetText("Stop native Sniper first")
             self.status:SetTextColor(unpack(palette.red))
             return
         end
